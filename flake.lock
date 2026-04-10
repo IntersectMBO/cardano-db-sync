@@ -3,11 +3,11 @@
     "CHaP": {
       "flake": false,
       "locked": {
-        "lastModified": 1774422972,
-        "narHash": "sha256-fzcMJkxTj/xhf/5O6trOPtPAxuJ/wahBOq6wbfcTOOc=",
+        "lastModified": 1775658289,
+        "narHash": "sha256-Z14vwidwXMmwKqZrDtm892a782NDwPoVaV6vG2hex8c=",
         "owner": "IntersectMBO",
         "repo": "cardano-haskell-packages",
-        "rev": "0d765e5c9b01c691ac9e819beb89fea2156e6b2c",
+        "rev": "96b1cdfaac9c876bedea95436bc6b3d91a11a06b",
         "type": "github"
       },
       "original": {
@@ -170,11 +170,11 @@
     "hackageNix": {
       "flake": false,
       "locked": {
-        "lastModified": 1773768534,
-        "narHash": "sha256-YccDwa4Wys3ZKoHYRJTjJGYkWkSshmk0QEWnhCurPMo=",
+        "lastModified": 1775727794,
+        "narHash": "sha256-hlaJ19SxQJ/cysxb1SgwzYV6q01u1gmPcMXzRNm3ulE=",
         "owner": "input-output-hk",
         "repo": "hackage.nix",
-        "rev": "90af695abe86d1d6ee285790f272131e8907ba7e",
+        "rev": "269c763877bf43b609f24ec39a223f382929a30d",
         "type": "github"
       },
       "original": {
