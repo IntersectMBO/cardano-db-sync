@@ -82,7 +82,7 @@ data HasLedgerEnv = HasLedgerEnv
       LedgerTables (ExtLedgerState CardanoBlock) ValuesMK ->
       IO (LedgerTablesHandle IO (ExtLedgerState CardanoBlock))
   , leMkLedgerHandleFromSnapshot ::
-      Maybe (String -> IO (LedgerTablesHandle IO (ExtLedgerState CardanoBlock)))
+      Maybe (String -> Word64 -> IO (LedgerTablesHandle IO (ExtLedgerState CardanoBlock)))
   }
 
 -- | Pure ledger state, stored in LedgerDB checkpoints.
@@ -121,52 +121,90 @@ instance FromCBOR EpochBlockNo where
       2 -> EpochBlockNo <$> fromCBOR
       n -> fail $ "unexpected EpochBlockNo value " <> show n
 
--- | Encode for InMemory backend: state + epoch + tables inline (single file).
+-- | Encode for InMemory backend v1: state + epoch + tables + utxoSize.
 encodeCardanoLedgerStateInMemory ::
   (ExtLedgerState CardanoBlock EmptyMK -> Encoding) ->
   ExtLedgerState CardanoBlock EmptyMK ->
   EpochBlockNo ->
   LedgerTables (ExtLedgerState CardanoBlock) ValuesMK ->
+  Word64 ->
   Encoding
-encodeCardanoLedgerStateInMemory encodeExt st ebn tables =
+encodeCardanoLedgerStateInMemory encodeExt st ebn tables utxoSz =
   mconcat
     [ encodeExt st
     , toCBOR ebn
     , valuesMKEncoder st tables
+    , toCBOR utxoSz
     ]
 
--- | Decode for InMemory backend: state + epoch + tables from single file.
-decodeCardanoLedgerStateInMemory ::
+-- | Decode for InMemory backend v0 (legacy): state + epoch + tables.
+decodeCardanoLedgerStateInMemoryV0 ::
   (forall s. Decoder s (ExtLedgerState CardanoBlock EmptyMK)) ->
-  (forall s. Decoder s (ExtLedgerState CardanoBlock EmptyMK, EpochBlockNo, LedgerTables (ExtLedgerState CardanoBlock) ValuesMK))
-decodeCardanoLedgerStateInMemory decodeExt = do
+  (forall s. Decoder s (ExtLedgerState CardanoBlock EmptyMK, EpochBlockNo, LedgerTables (ExtLedgerState CardanoBlock) ValuesMK, Word64))
+decodeCardanoLedgerStateInMemoryV0 decodeExt = do
   lState <- decodeExt
   eBlockNo <- fromCBOR
   lTables <- valuesMKDecoder lState
-  pure (lState, eBlockNo, lTables)
+  pure (lState, eBlockNo, lTables, 0)
 
--- | Encode for LSM backend: state + epoch only (tables are on disk via LSM).
+-- | Decode for InMemory backend v1: state + epoch + tables + utxoSize.
+decodeCardanoLedgerStateInMemoryV1 ::
+  (forall s. Decoder s (ExtLedgerState CardanoBlock EmptyMK)) ->
+  (forall s. Decoder s (ExtLedgerState CardanoBlock EmptyMK, EpochBlockNo, LedgerTables (ExtLedgerState CardanoBlock) ValuesMK, Word64))
+decodeCardanoLedgerStateInMemoryV1 decodeExt = do
+  lState <- decodeExt
+  eBlockNo <- fromCBOR
+  lTables <- valuesMKDecoder lState
+  utxoSz <- fromCBOR
+  pure (lState, eBlockNo, lTables, utxoSz)
+
+-- | Encode for LSM backend v1: state + epoch + utxoSize (tables are on disk).
 encodeCardanoLedgerStateLSM ::
   (ExtLedgerState CardanoBlock EmptyMK -> Encoding) ->
   ExtLedgerState CardanoBlock EmptyMK ->
   EpochBlockNo ->
+  Word64 ->
   Encoding
-encodeCardanoLedgerStateLSM encodeExt st ebn =
-  encodeExt st <> toCBOR ebn
+encodeCardanoLedgerStateLSM encodeExt st ebn utxoSz =
+  encodeExt st <> toCBOR ebn <> toCBOR utxoSz
 
--- | Decode for LSM backend: state + epoch only (tables restored from LSM).
-decodeCardanoLedgerStateLSM ::
+-- | Decode for LSM backend v0 (legacy): state + epoch only.
+decodeCardanoLedgerStateLSMV0 ::
   (forall s. Decoder s (ExtLedgerState CardanoBlock EmptyMK)) ->
-  (forall s. Decoder s (ExtLedgerState CardanoBlock EmptyMK, EpochBlockNo))
-decodeCardanoLedgerStateLSM decodeExt = do
+  (forall s. Decoder s (ExtLedgerState CardanoBlock EmptyMK, EpochBlockNo, Word64))
+decodeCardanoLedgerStateLSMV0 decodeExt = do
   lState <- decodeExt
   eBlockNo <- fromCBOR
-  pure (lState, eBlockNo)
+  pure (lState, eBlockNo, 0)
+
+-- | Decode for LSM backend v1: state + epoch + utxoSize.
+decodeCardanoLedgerStateLSMV1 ::
+  (forall s. Decoder s (ExtLedgerState CardanoBlock EmptyMK)) ->
+  (forall s. Decoder s (ExtLedgerState CardanoBlock EmptyMK, EpochBlockNo, Word64))
+decodeCardanoLedgerStateLSMV1 decodeExt = do
+  lState <- decodeExt
+  eBlockNo <- fromCBOR
+  utxoSz <- fromCBOR
+  pure (lState, eBlockNo, utxoSz)
+
+-- | Which backend a snapshot was created with.
+data DbSyncSnapshotBackend = SnapMem | SnapLSM
+  deriving (Eq, Show)
+
+-- | Current snapshot format version.
+currentSnapshotVersion :: Word
+currentSnapshotVersion = 1
+
+ledgerBackendToSnap :: LedgerBackend -> DbSyncSnapshotBackend
+ledgerBackendToSnap LedgerBackendInMemory = SnapMem
+ledgerBackendToSnap (LedgerBackendLSM _) = SnapLSM
 
 data LedgerStateFile = LedgerStateFile
   { lsfSlotNo :: !SlotNo
   , lsfHash :: !ByteString
   , lsNewEpoch :: !(Strict.Maybe EpochNo)
+  , lsfBackend :: !(Maybe DbSyncSnapshotBackend) -- ^ Nothing = legacy v0
+  , lsfVersion :: !Word                    -- ^ 0 for legacy, 1+ for new format
   , lsfFilePath :: !FilePath
   }
   deriving (Show)

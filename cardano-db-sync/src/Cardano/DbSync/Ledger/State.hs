@@ -36,7 +36,6 @@ module Cardano.DbSync.Ledger.State (
   ledgerDbCurrent,
 ) where
 
-import Data.Maybe (fromJust)
 import Cardano.BM.Trace (Trace, logInfo, logWarning)
 import Cardano.Binary (Decoder, DecoderError, Encoding)
 import qualified Cardano.Binary as Serialize
@@ -184,7 +183,7 @@ import Prelude (String)
 pushLedgerDB :: LedgerDB -> StateRef -> (LedgerDB, [StateRef])
 pushLedgerDB db st =
   pruneLedgerDb
-    5
+    100
     db
       { ledgerDbCheckpoints = st SSeq.<| ledgerDbCheckpoints db
       }
@@ -274,8 +273,10 @@ mkHasLedgerEnv trce protoInfo dir nw maxLovelaceSupply systemStart syncOptions b
       salt <- fst . genWord64 <$> newStdGen
       let args = LSM.LSMArgs (mkFsPath $ splitDirectories lsmPath) salt (LSM.stdMkBlockIOFS lsmPath)
       let mkH = \st tables -> newHandle args (st `Consensus.withLedgerTables` tables)
-      let handleFromSnap = \snapshotName -> do
-            newHandleFromSnap args (LSM.HandleArgsFromSnapshotArgs Tracer.nullTracer 0) (fromJust $ snapshotFromPath snapshotName)
+      let handleFromSnap = \snapshotName utxoSz -> do
+            case snapshotFromPath snapshotName of
+              Nothing -> panic $ "Failed to parse LSM snapshot name: " <> Text.pack snapshotName
+              Just ds -> newHandleFromSnap args (LSM.HandleArgsFromSnapshotArgs Tracer.nullTracer utxoSz) ds
       pure (mkH, Just handleFromSnap)
   pure
     HasLedgerEnv
@@ -337,7 +338,7 @@ applyBlockAndSnapshot ledgerEnv blk isCons = do
   -- Close pruned states. If a snapshot was taken, wait for the snapshot thread
   -- to finish writing before closing, since it may still need the table handles.
   forM_ pruned $ \sr -> do
-    -- atomically $ readTVar (srCanClose sr) >>= check
+    atomically $ readTVar (srCanClose sr) >>= check
     close (srTables sr)
   pure (appResult, tookSnapshot)
 
@@ -418,13 +419,6 @@ applyBlock env blk = do
                   fromIntegral (leMaxSupply env) - unCoin (sumAdaPots adaPots)
             }
 
-    applyToEpochBlockNo :: Bool -> Bool -> EpochBlockNo -> EpochBlockNo
-    applyToEpochBlockNo True _ _ = EBBEpochBlockNo
-    applyToEpochBlockNo _ True _ = EpochBlockNo 0
-    applyToEpochBlockNo _ _ (EpochBlockNo n) = EpochBlockNo (n + 1)
-    applyToEpochBlockNo _ _ GenesisEpochBlockNo = EpochBlockNo 0
-    applyToEpochBlockNo _ _ EBBEpochBlockNo = EpochBlockNo 0
-
     getDrepState :: ExtLedgerState CardanoBlock mk -> Maybe (DRepPulsingState ConwayEra)
     getDrepState ls = ls ^? newEpochStateT . Shelley.newEpochStateDRepPulsingStateL
 
@@ -456,23 +450,22 @@ storeSnapshotAndCleanupMaybe ::
   Bool ->
   SyncState ->
   IO Bool
-storeSnapshotAndCleanupMaybe _ _ _ _ _ = pure False
--- storeSnapshotAndCleanupMaybe env oldState appResult isCons syncState =
---   case maybeFromStrict (apNewEpoch appResult) of
---     Just newEpoch
---       | newEpochNo <- unEpochNo (Generic.neEpoch newEpoch)
---       , newEpochNo > 0
---       , -- Snapshot every epoch when near tip, every 10 epochs when lagging, or always for epoch >= threshold
---         (isCons && syncState == SyncFollowing) || (newEpochNo `mod` 10 == 0) || newEpochNo >= leSnapshotNearTipEpoch env ->
---           do
---             -- TODO: Instead of newEpochNo - 1, is there any way to get the epochNo from 'lssOldState'?
---             liftIO $ saveCleanupState env oldState (Just $ EpochNo $ newEpochNo - 1)
---             pure True
---     _ -> pure False
+storeSnapshotAndCleanupMaybe env oldState appResult isCons syncState =
+  case maybeFromStrict (apNewEpoch appResult) of
+    Just newEpoch
+      | newEpochNo <- unEpochNo (Generic.neEpoch newEpoch)
+      , newEpochNo > 0
+      , -- Snapshot every epoch when near tip, every 10 epochs when lagging, or always for epoch >= threshold
+        (isCons && syncState == SyncFollowing) || (newEpochNo `mod` 10 == 0) || newEpochNo >= leSnapshotNearTipEpoch env ->
+          do
+            -- TODO: Instead of newEpochNo - 1, is there any way to get the epochNo from 'lssOldState'?
+            liftIO $ saveCleanupState env oldState (Just $ EpochNo $ newEpochNo - 1)
+            pure True
+    _ -> pure False
 
 saveCurrentLedgerState :: HasLedgerEnv -> StateRef -> Maybe EpochNo -> IO ()
 saveCurrentLedgerState env lState mEpochNo = do
-  case mkLedgerStateFilename (leDir env) (clsState (srState lState)) mEpochNo of
+  case mkLedgerStateFilename (leDir env) (ledgerBackendToSnap $ leLedgerBackend env) (clsState (srState lState)) mEpochNo of
     Origin -> pure () -- we don't store genesis
     At file -> do
       exists <- doesFileExist file
@@ -513,6 +506,7 @@ ledgerStateWriteLoop tracer swQueue codecConfig backend =
     writeLedgerStateFile :: FilePath -> StateRef -> IO ()
     writeLedgerStateFile file ledger = do
       let cls = srState ledger
+          utxoSz = fromIntegral $ tablesSize (srTables ledger)
       startTime <- getCurrentTime
       case backend of
         LedgerBackendInMemory -> do
@@ -525,17 +519,21 @@ ledgerStateWriteLoop tracer swQueue codecConfig backend =
                 (clsState cls)
                 (clsEpochBlockNo cls)
                 tables
+                utxoSz
         LedgerBackendLSM _mPath -> do
-          -- LSM: tables are on disk, only encode state + epoch.
+          -- LSM: tables are on disk, only encode state + epoch + utxoSize.
           LBS.writeFile file $
             Serialize.serialize $
               encodeCardanoLedgerStateLSM
                 encodeExt
                 (clsState cls)
                 (clsEpochBlockNo cls)
-          -- Save LSM tables snapshot alongside the state file.
-          let snapshotName = dropExtension $ takeFileName file
-          void $ takeHandleSnapshot (srTables ledger) (clsState cls) snapshotName
+                utxoSz
+          -- Save LSM tables snapshot using just the slot number, so that
+          -- snapshotFromPath / snapshotToDirName round-trips correctly.
+          let tipSlot = fromWithOrigin (SlotNo 0) $
+                Consensus.ledgerTipSlot $ ledgerState (clsState cls)
+          void $ takeHandleSnapshot (srTables ledger) (clsState cls) (show $ unSlotNo tipSlot)
       endTime <- getCurrentTime
       logInfo tracer $
         mconcat
@@ -546,10 +544,10 @@ ledgerStateWriteLoop tracer swQueue codecConfig backend =
           , "."
           ]
 
-mkLedgerStateFilename :: LedgerStateDir -> ExtLedgerState CardanoBlock mk -> Maybe EpochNo -> WithOrigin FilePath
-mkLedgerStateFilename dir ledger mEpochNo =
+mkLedgerStateFilename :: LedgerStateDir -> DbSyncSnapshotBackend -> ExtLedgerState CardanoBlock mk -> Maybe EpochNo -> WithOrigin FilePath
+mkLedgerStateFilename dir backend ledger mEpochNo =
   lsfFilePath
-    . dbPointToFileName dir mEpochNo
+    . dbPointToFileName dir mEpochNo backend
     <$> getPoint (Consensus.ledgerTipPoint @CardanoBlock (ledgerState ledger))
 
 saveCleanupState :: HasLedgerEnv -> StateRef -> Maybe EpochNo -> IO ()
@@ -568,18 +566,24 @@ mkRawHash = toRawHash (Proxy @CardanoBlock)
 mkShortHash :: HeaderHash CardanoBlock -> ByteString
 mkShortHash = hashToAnnotation . mkRawHash
 
-dbPointToFileName :: LedgerStateDir -> Maybe EpochNo -> Point.Block SlotNo (HeaderHash CardanoBlock) -> LedgerStateFile
-dbPointToFileName (LedgerStateDir stateDir) mEpochNo (Point.Block slot hash) =
+dbPointToFileName :: LedgerStateDir -> Maybe EpochNo -> DbSyncSnapshotBackend -> Point.Block SlotNo (HeaderHash CardanoBlock) -> LedgerStateFile
+dbPointToFileName (LedgerStateDir stateDir) mEpochNo backend (Point.Block slot hash) =
   LedgerStateFile
     { lsfSlotNo = slot
     , lsfHash = shortHash
     , lsNewEpoch = maybeToStrict mEpochNo
+    , lsfBackend = Just backend
+    , lsfVersion = currentSnapshotVersion
     , lsfFilePath =
         mconcat
           [ stateDir </> show (unSlotNo slot)
           , "-"
           , BS.unpack shortHash
           , epochSuffix
+          , "_"
+          , backendTag
+          , "_v"
+          , show currentSnapshotVersion
           , ".lstate"
           ]
     }
@@ -593,25 +597,85 @@ dbPointToFileName (LedgerStateDir stateDir) mEpochNo (Point.Block slot hash) =
         Nothing -> ""
         Just epoch -> "-" ++ show (unEpochNo epoch)
 
+    backendTag :: String
+    backendTag = case backend of
+      SnapMem -> "mem"
+      SnapLSM -> "lsm"
+
 parseLedgerStateFileName :: LedgerStateDir -> FilePath -> Maybe LedgerStateFile
-parseLedgerStateFileName (LedgerStateDir stateDir) fp =
-  case break (== '-') (dropExtension fp) of
-    (slotStr, '-' : hashEpoch) -> do
-      slot <- readMaybe slotStr
-      case break (== '-') hashEpoch of
-        (hash, '-' : suffix) | Just epochNo <- readMaybe suffix -> do
-          Just $ build (BS.pack hash) slot (Just epochNo)
-        (hash, "") ->
-          Just $ build (BS.pack hash) slot Nothing
-        _otherwise -> Nothing
-    _otherwise -> Nothing
+parseLedgerStateFileName dir fp =
+  either (const Nothing) Just $ parseLedgerStateFileName' dir fp
+
+parseLedgerStateFileName' :: LedgerStateDir -> FilePath -> Either Text LedgerStateFile
+parseLedgerStateFileName' (LedgerStateDir stateDir) fp =
+  case parseNewFormat stem of
+    Right lsf -> Right lsf
+    Left newErr
+      | "_v" `List.isInfixOf` stem ->
+          -- Looks like new format but failed to parse — report the specific error
+          Left $ "Failed to parse new-format snapshot '" <> Text.pack fp <> "': " <> newErr
+      | otherwise -> case parseLegacy stem of
+          Right lsf -> Right lsf
+          Left legacyErr -> Left $ "Failed to parse '" <> Text.pack fp <> "': " <> legacyErr
   where
-    build :: ByteString -> Word64 -> Maybe Word64 -> LedgerStateFile
-    build hash slot mEpochNo =
+    stem = dropExtension fp
+
+    -- New format: <slot>-<hash>[-<epoch>]_<backend>_v<version>
+    parseNewFormat :: String -> Either Text LedgerStateFile
+    parseNewFormat s = do
+      -- Split off _v<N> suffix
+      (rest1, verStr) <- note "no _v<version> suffix" $ stripSuffixAfter "_v" s
+      ver <- note ("invalid version: " <> Text.pack verStr) $ readMaybe verStr
+      -- Split off _<backend>
+      (rest2, backendStr) <- note "no backend tag" $ stripSuffixAfter "_" rest1
+      backend <- case backendStr of
+        "mem" -> Right SnapMem
+        "lsm" -> Right SnapLSM
+        _ -> Left $ "unknown backend: " <> Text.pack backendStr
+      -- Parse slot-hash[-epoch] from remainder
+      parseSlotHash rest2 (Just backend) ver
+
+    -- Legacy format: <slot>-<hash>[-<epoch>]
+    parseLegacy :: String -> Either Text LedgerStateFile
+    parseLegacy s = parseSlotHash s Nothing 0
+
+    note :: Text -> Maybe a -> Either Text a
+    note msg = maybe (Left msg) Right
+
+    parseSlotHash :: String -> Maybe DbSyncSnapshotBackend -> Word -> Either Text LedgerStateFile
+    parseSlotHash s mBackend ver =
+      case break (== '-') s of
+        (slotStr, '-' : hashEpoch) -> do
+          slot <- note ("invalid slot number: " <> Text.pack slotStr) $ readMaybe slotStr
+          case break (== '-') hashEpoch of
+            (hash, '-' : epochStr) | Just epochNo <- readMaybe epochStr ->
+              Right $ build (BS.pack hash) slot (Just epochNo) mBackend ver
+            (hash, "") ->
+              Right $ build (BS.pack hash) slot Nothing mBackend ver
+            _ -> Left $ "invalid hash-epoch segment: " <> Text.pack hashEpoch
+        _ -> Left $ "no slot-hash separator in: " <> Text.pack s
+
+    -- Split "foo_bar" at last occurrence of prefix into ("foo", "bar")
+    stripSuffixAfter :: String -> String -> Maybe (String, String)
+    stripSuffixAfter prefix s =
+      breakOnLast prefix s
+
+    breakOnLast :: String -> String -> Maybe (String, String)
+    breakOnLast prefix s =
+      let plen = length prefix
+          positions = [i | i <- [0 .. length s - plen], take plen (drop i s) == prefix]
+      in case reverse positions of
+        [] -> Nothing
+        (i : _) -> Just (take i s, drop (i + plen) s)
+
+    build :: ByteString -> Word64 -> Maybe Word64 -> Maybe DbSyncSnapshotBackend -> Word -> LedgerStateFile
+    build hash slot mEpochNo mBackend ver =
       LedgerStateFile
         { lsfSlotNo = SlotNo slot
         , lsfHash = hash
         , lsNewEpoch = maybeToStrict $ EpochNo <$> mEpochNo
+        , lsfBackend = mBackend
+        , lsfVersion = ver
         , lsfFilePath = stateDir </> fp
         }
 
@@ -714,8 +778,16 @@ removeStateFileAndLSMSnapshot env fp = do
   case leLedgerBackend env of
     LedgerBackendLSM mPath -> do
       let lsmPath = fromMaybe (unLedgerStateDir (leDir env) </> "lsm") mPath
-          snapshotName = dropExtension $ takeFileName fp
-      safeRemoveDirectory (lsmPath </> "snapshots" </> snapshotName)
+      -- Extract slot number for the LSM snapshot directory name.
+      -- New format saves LSM snapshots using just the slot number.
+      case parseLedgerStateFileName (leDir env) (takeFileName fp) of
+        Just lsf -> do
+          let slotStr = show (unSlotNo $ lsfSlotNo lsf)
+          safeRemoveDirectory (lsmPath </> "snapshots" </> slotStr)
+        Nothing ->
+          -- Legacy format: snapshot name was the full filename stem
+          let snapshotName = dropExtension $ takeFileName fp
+          in safeRemoveDirectory (lsmPath </> "snapshots" </> snapshotName)
     LedgerBackendInMemory -> pure ()
 
 deleteAndLogStateFile :: HasLedgerEnv -> Text -> [LedgerStateFile] -> IO ()
@@ -800,7 +872,7 @@ comparePointToFile lsf (blSlotNo, blHash) =
 
 loadLedgerStateFromFile ::
   (ExtLedgerState CardanoBlock EmptyMK -> LedgerTables (ExtLedgerState CardanoBlock) ValuesMK -> IO (LedgerTablesHandle IO (ExtLedgerState CardanoBlock))) ->
-  Maybe (String -> IO (LedgerTablesHandle IO (ExtLedgerState CardanoBlock))) ->
+  Maybe (String -> Word64 -> IO (LedgerTablesHandle IO (ExtLedgerState CardanoBlock))) ->
   LedgerBackend -> Trace IO Text -> TopLevelConfig CardanoBlock -> Bool -> CardanoPoint -> LedgerStateFile -> IO (Either Text StateRef)
 loadLedgerStateFromFile mkAHandle mkAHandleFromSnap backend tracer config delete point lsf = do
   mst <- safeReadFile (lsfFilePath lsf)
@@ -808,6 +880,9 @@ loadLedgerStateFromFile mkAHandle mkAHandleFromSnap backend tracer config delete
     Left err -> when delete (safeRemoveFile $ lsfFilePath lsf) >> pure (Left err)
     Right st -> pure $ Right st
   where
+    version :: Word
+    version = lsfVersion lsf
+
     safeReadFile :: FilePath -> IO (Either Text StateRef)
     safeReadFile fp = do
       startTime <- getCurrentTime
@@ -816,43 +891,53 @@ loadLedgerStateFromFile mkAHandle mkAHandleFromSnap backend tracer config delete
         Left (err :: IOException) -> pure $ Left (Text.pack $ displayException err)
         Right bs -> do
           mediumTime <- getCurrentTime
-          cls <- case backend of
-            LedgerBackendInMemory ->
-              case decodeInMemory bs of
-                Left err -> pure $ Left $ textShow err
-                Right (lState, eBlockNo, lTables) -> do
-                  tablesHandle <- mkAHandle lState lTables
-                  canClose <- newTVarIO True
-                  pure $ Right StateRef
-                    { srState = CardanoLedgerState
-                        { clsState = lState
-                        , clsEpochBlockNo = eBlockNo
-                        }
-                    , srTables = tablesHandle
-                    , srCanClose = canClose
-                    }
-            LedgerBackendLSM _mPath ->
-              case decodeLSM bs of
-                Left err -> pure $ Left $ textShow err
-                Right (lState, eBlockNo) -> do
-                  let snapshotName = dropExtension $ takeFileName fp
-                  case mkAHandleFromSnap of
-                    Nothing -> pure $ Left "LSM snapshot restore not available"
-                    Just restoreFromSnap -> do
-                      eHandle <- Exception.try $ restoreFromSnap snapshotName
-                      case eHandle of
-                        Left (err :: Exception.SomeException) ->
-                          pure $ Left $ "Failed to restore LSM snapshot '" <> Text.pack snapshotName <> "': " <> Text.pack (Exception.displayException err)
-                        Right tablesHandle -> do
-                          canClose <- newTVarIO True
-                          pure $ Right StateRef
-                            { srState = CardanoLedgerState
-                                { clsState = lState
-                                , clsEpochBlockNo = eBlockNo
-                                }
-                            , srTables = tablesHandle
-                            , srCanClose = canClose
-                            }
+          -- Validate backend mismatch for new-format snapshots
+          cls <- case lsfBackend lsf of
+            Just snapBackend
+              | ledgerBackendToSnap backend /= snapBackend ->
+                  pure $ Left $ "Backend mismatch: snapshot is "
+                    <> textShow snapBackend <> " but current backend is "
+                    <> textShow (ledgerBackendToSnap backend)
+            _ -> case backend of
+              LedgerBackendInMemory ->
+                case decodeInMemory bs of
+                  Left err -> pure $ Left $ "Failed to decode InMemory snapshot: " <> textShow err
+                  Right (lState, eBlockNo, lTables, _utxoSz) -> do
+                    tablesHandle <- mkAHandle lState lTables
+                    canClose <- newTVarIO True
+                    pure $ Right StateRef
+                      { srState = CardanoLedgerState
+                          { clsState = lState
+                          , clsEpochBlockNo = eBlockNo
+                          }
+                      , srTables = tablesHandle
+                      , srCanClose = canClose
+                      }
+              LedgerBackendLSM _mPath ->
+                case decodeLSM bs of
+                  Left err -> pure $ Left $ "Failed to decode LSM snapshot: " <> textShow err
+                  Right (lState, eBlockNo, utxoSz) -> do
+                    let snapshotName = show (unSlotNo $ lsfSlotNo lsf)
+                    case mkAHandleFromSnap of
+                      Nothing -> pure $ Left "LSM snapshot restore not available (no restore function configured)"
+                      Just restoreFromSnap -> do
+                        eHandle <- Exception.try $ restoreFromSnap snapshotName utxoSz
+                        case eHandle of
+                          Left (err :: Exception.SomeException) ->
+                            pure $ Left $ "Failed to restore LSM snapshot '"
+                              <> Text.pack snapshotName <> "' (slot " <> textShow (unSlotNo $ lsfSlotNo lsf)
+                              <> ", version " <> textShow version <> "): "
+                              <> Text.pack (Exception.displayException err)
+                          Right tablesHandle -> do
+                            canClose <- newTVarIO True
+                            pure $ Right StateRef
+                              { srState = CardanoLedgerState
+                                  { clsState = lState
+                                  , clsEpochBlockNo = eBlockNo
+                                  }
+                              , srTables = tablesHandle
+                              , srCanClose = canClose
+                              }
           case cls of
             Left err -> pure $ Left err
             Right ls -> do
@@ -879,13 +964,21 @@ loadLedgerStateFromFile mkAHandle mkAHandleFromSnap backend tracer config delete
         (decodeDisk codecConfig)
         (decodeDisk codecConfig)
 
-    decodeInMemory :: ByteString -> Either DecoderError (ExtLedgerState CardanoBlock EmptyMK, EpochBlockNo, LedgerTables (ExtLedgerState CardanoBlock) ValuesMK)
+    decodeInMemory :: ByteString -> Either DecoderError (ExtLedgerState CardanoBlock EmptyMK, EpochBlockNo, LedgerTables (ExtLedgerState CardanoBlock) ValuesMK, Word64)
     decodeInMemory =
-      Serialize.decodeFullDecoder "Ledger state file" (decodeCardanoLedgerStateInMemory decodeExt) . LBS.fromStrict
+      Serialize.decodeFullDecoder "Ledger state file" decoder . LBS.fromStrict
+      where
+        decoder = if version >= 1
+          then decodeCardanoLedgerStateInMemoryV1 decodeExt
+          else decodeCardanoLedgerStateInMemoryV0 decodeExt
 
-    decodeLSM :: ByteString -> Either DecoderError (ExtLedgerState CardanoBlock EmptyMK, EpochBlockNo)
+    decodeLSM :: ByteString -> Either DecoderError (ExtLedgerState CardanoBlock EmptyMK, EpochBlockNo, Word64)
     decodeLSM =
-      Serialize.decodeFullDecoder "Ledger state file" (decodeCardanoLedgerStateLSM decodeExt) . LBS.fromStrict
+      Serialize.decodeFullDecoder "Ledger state file" decoder . LBS.fromStrict
+      where
+        decoder = if version >= 1
+          then decodeCardanoLedgerStateLSMV1 decodeExt
+          else decodeCardanoLedgerStateLSMV0 decodeExt
 
 getSlotNoSnapshot :: SnapshotPoint -> WithOrigin SlotNo
 getSlotNoSnapshot (OnDisk lsf) = at $ lsfSlotNo lsf
@@ -965,6 +1058,13 @@ getRegisteredPoolShelley lState =
                 Consensus.shelleyLedgerState lState
      in certState ^. Shelley.certPStateL . Shelley.psStakePoolsL
 
+applyToEpochBlockNo :: Bool -> Bool -> EpochBlockNo -> EpochBlockNo
+applyToEpochBlockNo True _ _ = EBBEpochBlockNo
+applyToEpochBlockNo _ True _ = EpochBlockNo 0
+applyToEpochBlockNo _ _ (EpochBlockNo n) = EpochBlockNo (n + 1)
+applyToEpochBlockNo _ _ GenesisEpochBlockNo = EpochBlockNo 0
+applyToEpochBlockNo _ _ EBBEpochBlockNo = EpochBlockNo 0
+
 ledgerEpochNo :: HasLedgerEnv -> ExtLedgerState CardanoBlock mk -> Either SyncNodeError (Maybe EpochNo)
 ledgerEpochNo env cls =
   case Consensus.ledgerTipSlot (ledgerState cls) of
@@ -1008,11 +1108,16 @@ tickThenReapplyCheckHash env cfg block = do
       let ledgerState' = Consensus.withLedgerTables (clsState oldCls) restrictedTables
           newLedgerResult =
             Consensus.tickThenReapplyLedgerResult Consensus.ComputeLedgerEvents cfg block ledgerState'
+          newLedgerState = forgetLedgerTables $ Consensus.lrResult newLedgerResult
+          isNewEpoch = case (ledgerEpochNo env (clsState oldCls), ledgerEpochNo env newLedgerState) of
+            (Right oldE, Right newE) -> oldE /= newE
+            _ -> False
+          !newEpochBlockNo = applyToEpochBlockNo (isJust $ blockIsEBB block) isNewEpoch (clsEpochBlockNo oldCls)
           -- Build pure CardanoLedgerState from result
           newCls = fmap
             ( \stt -> CardanoLedgerState
                 { clsState = forgetLedgerTables stt
-                , clsEpochBlockNo = clsEpochBlockNo oldCls
+                , clsEpochBlockNo = newEpochBlockNo
                 }
             )
             newLedgerResult
