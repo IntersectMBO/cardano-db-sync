@@ -83,11 +83,11 @@ import Cardano.DbSync.Error
 import Cardano.DbSync.Ledger.Event (LedgerEvent (..))
 import Cardano.DbSync.Ledger.State (
   getHeaderHash,
-  hashToAnnotation,
   listKnownSnapshots,
   mkHasLedgerEnv,
  )
-import Cardano.DbSync.Ledger.Types (HasLedgerEnv (..), LedgerStateFile (..), SnapshotPoint (..))
+import Cardano.DbSync.Ledger.Types (HasLedgerEnv (..), SnapshotPoint (..))
+import Ouroboros.Consensus.Storage.LedgerDB.Snapshots (DiskSnapshot (..))
 import Cardano.DbSync.LocalStateQuery
 import Cardano.DbSync.Types
 import Cardano.DbSync.Util
@@ -463,11 +463,11 @@ verifySnapshotPoint env snapPoints =
   catMaybes <$> mapM validLedgerFileToPoint snapPoints
   where
     validLedgerFileToPoint :: SnapshotPoint -> IO (Maybe (CardanoPoint, Bool))
-    validLedgerFileToPoint (OnDisk lsf) = do
-      hashes <- getSlotHash (envDbEnv env) (lsfSlotNo lsf)
-      let valid = find (\(_, h) -> lsfHash lsf == hashToAnnotation h) hashes
-      case valid of
-        Just (slot, hash) | slot == lsfSlotNo lsf -> pure $ convertToDiskPoint slot hash
+    validLedgerFileToPoint (OnDisk ds) = do
+      let slot = SlotNo (dsNumber ds)
+      hashes <- getSlotHash (envDbEnv env) slot
+      case hashes of
+        [(s, _h)] | s == slot -> pure $ convertToDiskPoint slot _h
         _ -> pure Nothing
     validLedgerFileToPoint (InMemory pnt) = do
       case pnt of

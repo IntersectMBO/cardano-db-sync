@@ -108,6 +108,7 @@ library
                         Cardano.DbSync.Era.Util
 
                         Cardano.DbSync.Ledger.Event
+                        Cardano.DbSync.Ledger.Snapshot
                         Cardano.DbSync.Ledger.State
                         Cardano.DbSync.Ledger.Types
 
@@ -191,6 +192,7 @@ library
                       , extra
                       , filepath
                       , fs-api
+                      , lsm-tree
                       , groups
                       , hasql
                       , http-client

@@ -11,7 +11,6 @@
 module Cardano.DbSync.Ledger.Types where
 
 import Cardano.BM.Trace (Trace)
-import Cardano.Binary (Decoder, Encoding, FromCBOR (..), ToCBOR (..))
 import Cardano.DbSync.Config.Types (LedgerBackend (..), LedgerStateDir)
 import qualified Cardano.DbSync.Era.Shelley.Generic as Generic
 import Cardano.DbSync.Ledger.Event (LedgerEvent)
@@ -28,14 +27,14 @@ import Cardano.Ledger.Coin (Coin)
 import Cardano.Ledger.Conway.Governance
 import Cardano.Ledger.Credential (Credential (..))
 import Cardano.Ledger.Keys (KeyRole (..))
+import qualified Cardano.Ledger.Shelley.LedgerState as Shelley
 import Cardano.Ledger.Shelley.LedgerState (NewEpochState ())
 import Cardano.Prelude hiding (atomically)
 import Cardano.Slotting.Slot (
   EpochNo (..),
-  SlotNo (..),
  )
 import Control.Concurrent.Class.MonadSTM.Strict (
-  StrictTVar,
+  StrictTVar, newTVarIO,
  )
 import Control.Concurrent.STM.TBQueue (TBQueue)
 import qualified Data.Map.Strict as Map
@@ -44,23 +43,27 @@ import Data.SOP.Strict
 import qualified Data.Set as Set
 import Data.Sequence.Strict (StrictSeq)
 import qualified Data.Strict.Maybe as Strict
-import Lens.Micro (Traversal')
+import Lens.Micro (Traversal', (^.))
 import Ouroboros.Consensus.BlockchainTime.WallClock.Types (SystemStart (..))
 import Ouroboros.Consensus.Cardano.Block hiding (CardanoBlock, CardanoLedgerState)
 import Ouroboros.Consensus.HardFork.Combinator.Basics (LedgerState (..))
 import Ouroboros.Consensus.Ledger.Abstract ()
-import Ouroboros.Consensus.Ledger.Basics (EmptyMK, LedgerTables, ValuesMK)
+import Ouroboros.Consensus.Ledger.Basics (EmptyMK)
 import Ouroboros.Consensus.Ledger.Extended (ExtLedgerState (..))
-import Ouroboros.Consensus.Ledger.Tables (valuesMKDecoder, valuesMKEncoder)
+import Ouroboros.Consensus.Storage.LedgerDB.Snapshots (DiskSnapshot, SnapshotManager)
 import Ouroboros.Consensus.Storage.LedgerDB.V2.LedgerSeq (LedgerTablesHandle (..))
+import qualified Ouroboros.Consensus.Storage.LedgerDB.V2.LedgerSeq as Consensus (StateRef (..))
 import qualified Ouroboros.Consensus.Node.ProtocolInfo as Consensus
 import Ouroboros.Consensus.Shelley.Ledger (LedgerState (..), ShelleyBlock)
 import Data.List.NonEmpty ()
-import Prelude (String, fail, id)
+import Prelude (id)
 
 --------------------------------------------------------------------------
 -- Ledger Types
 --------------------------------------------------------------------------
+
+-- | Consensus StateRef type used for snapshot operations.
+type ConsensusStateRef = Consensus.StateRef IO (ExtLedgerState CardanoBlock)
 
 data HasLedgerEnv = HasLedgerEnv
   { leTrace :: !(Trace IO Text)
@@ -75,139 +78,81 @@ data HasLedgerEnv = HasLedgerEnv
   , leSnapshotNearTipEpoch :: !Word64
   , leInterpreter :: !(StrictTVar IO (Strict.Maybe CardanoInterpreter))
   , leStateVar :: !(StrictTVar IO (Strict.Maybe LedgerDB))
-  , leStateWriteQueue :: !(TBQueue (FilePath, StateRef))
+  , leSnapshotQueue :: !(TBQueue DbSyncStateRef)
+  -- ^ Queue for async snapshot writing
   , leLedgerBackend :: !LedgerBackend
-  , leMkLedgerHandle ::
-      ExtLedgerState CardanoBlock EmptyMK ->
-      LedgerTables (ExtLedgerState CardanoBlock) ValuesMK ->
-      IO (LedgerTablesHandle IO (ExtLedgerState CardanoBlock))
-  , leMkLedgerHandleFromSnapshot ::
-      Maybe (String -> Word64 -> IO (LedgerTablesHandle IO (ExtLedgerState CardanoBlock)))
+  , leSnapshotManager :: !(SnapshotManager IO IO CardanoBlock ConsensusStateRef)
+  -- ^ Consensus snapshot manager for save/load/list/cleanup
+  , leInitGenesis :: !(IO ConsensusStateRef)
+  -- ^ Create the initial consensus StateRef from genesis
+  , leLoadSnapshot :: !(DiskSnapshot -> IO (Either Text ConsensusStateRef))
+  -- ^ Load a snapshot from disk using the appropriate backend
   }
 
 -- | Pure ledger state, stored in LedgerDB checkpoints.
 -- Does not hold handle or close-related resources.
+-- | Block number within the current epoch. Used by getStakeSlice
+-- to insert epoch stake incrementally.
+data EpochBlockNo
+  = EpochBlockNo !Word64  -- ^ Shelley+: block number within epoch
+  | ByronEpochBlockNo     -- ^ Byron: no stake slicing needed
+
 data CardanoLedgerState = CardanoLedgerState
   { clsState :: !(ExtLedgerState CardanoBlock EmptyMK)
   , clsEpochBlockNo :: !EpochBlockNo
   }
 
 -- | Full state with handle, used during block application and snapshotting.
-data StateRef = StateRef
+data DbSyncStateRef = DbSyncStateRef
   { srState :: !CardanoLedgerState
   , srTables :: !(LedgerTablesHandle IO (ExtLedgerState CardanoBlock))
   , srCanClose :: !(StrictTVar IO Bool)
   }
 
--- The height of the block in the current Epoch. We maintain this
--- data next to the ledger state and store it in the same blob file.
-data EpochBlockNo
-  = GenesisEpochBlockNo
-  | EBBEpochBlockNo
-  | EpochBlockNo !Word64
+-- | Derive EpochBlockNo from the ledger state.
+-- For Shelley+, sums BlocksMade (nesBcur) to get the block count in the current epoch.
+-- For Byron, returns ByronEpochBlockNo.
+deriveEpochBlockNo :: ExtLedgerState CardanoBlock mk -> EpochBlockNo
+deriveEpochBlockNo st =
+  case ledgerState st of
+    LedgerStateByron _ -> ByronEpochBlockNo
+    LedgerStateShelley sls -> countBlocks sls
+    LedgerStateAllegra als -> countBlocks als
+    LedgerStateMary mls -> countBlocks mls
+    LedgerStateAlonzo als -> countBlocks als
+    LedgerStateBabbage bls -> countBlocks bls
+    LedgerStateConway cls -> countBlocks cls
+    LedgerStateDijkstra dls -> countBlocks dls
+  where
+    countBlocks :: LedgerState (ShelleyBlock p era) mk -> EpochBlockNo
+    countBlocks lstate =
+      let nes = shelleyLedgerState lstate
+          bm = nes ^. Shelley.nesBcurL
+      in EpochBlockNo $ fromIntegral $ sum bm
 
-instance ToCBOR EpochBlockNo where
-  toCBOR GenesisEpochBlockNo = toCBOR (0 :: Word8)
-  toCBOR EBBEpochBlockNo = toCBOR (1 :: Word8)
-  toCBOR (EpochBlockNo n) =
-    toCBOR (2 :: Word8) <> toCBOR n
+-- | Convert a db-sync StateRef to a consensus StateRef for snapshot operations.
+toConsensusStateRef :: DbSyncStateRef -> ConsensusStateRef
+toConsensusStateRef sr = Consensus.StateRef (clsState $ srState sr) (srTables sr)
 
-instance FromCBOR EpochBlockNo where
-  fromCBOR = do
-    tag :: Word8 <- fromCBOR
-    case tag of
-      0 -> pure GenesisEpochBlockNo
-      1 -> pure EBBEpochBlockNo
-      2 -> EpochBlockNo <$> fromCBOR
-      n -> fail $ "unexpected EpochBlockNo value " <> show n
+-- | Convert a consensus StateRef to a db-sync DbSyncStateRef.
+fromConsensusStateRef :: EpochBlockNo -> ConsensusStateRef -> IO DbSyncStateRef
+fromConsensusStateRef ebn (Consensus.StateRef st tbl) = do
+  canClose <- newTVarIO True
+  pure
+    DbSyncStateRef
+      { srState = CardanoLedgerState
+          { clsState = st
+          , clsEpochBlockNo = ebn
+          }
+      , srTables = tbl
+      , srCanClose = canClose
+      }
 
--- | Encode for InMemory backend v1: state + epoch + tables + utxoSize.
-encodeCardanoLedgerStateInMemory ::
-  (ExtLedgerState CardanoBlock EmptyMK -> Encoding) ->
-  ExtLedgerState CardanoBlock EmptyMK ->
-  EpochBlockNo ->
-  LedgerTables (ExtLedgerState CardanoBlock) ValuesMK ->
-  Word64 ->
-  Encoding
-encodeCardanoLedgerStateInMemory encodeExt st ebn tables utxoSz =
-  mconcat
-    [ encodeExt st
-    , toCBOR ebn
-    , valuesMKEncoder st tables
-    , toCBOR utxoSz
-    ]
-
--- | Decode for InMemory backend v0 (legacy): state + epoch + tables.
-decodeCardanoLedgerStateInMemoryV0 ::
-  (forall s. Decoder s (ExtLedgerState CardanoBlock EmptyMK)) ->
-  (forall s. Decoder s (ExtLedgerState CardanoBlock EmptyMK, EpochBlockNo, LedgerTables (ExtLedgerState CardanoBlock) ValuesMK, Word64))
-decodeCardanoLedgerStateInMemoryV0 decodeExt = do
-  lState <- decodeExt
-  eBlockNo <- fromCBOR
-  lTables <- valuesMKDecoder lState
-  pure (lState, eBlockNo, lTables, 0)
-
--- | Decode for InMemory backend v1: state + epoch + tables + utxoSize.
-decodeCardanoLedgerStateInMemoryV1 ::
-  (forall s. Decoder s (ExtLedgerState CardanoBlock EmptyMK)) ->
-  (forall s. Decoder s (ExtLedgerState CardanoBlock EmptyMK, EpochBlockNo, LedgerTables (ExtLedgerState CardanoBlock) ValuesMK, Word64))
-decodeCardanoLedgerStateInMemoryV1 decodeExt = do
-  lState <- decodeExt
-  eBlockNo <- fromCBOR
-  lTables <- valuesMKDecoder lState
-  utxoSz <- fromCBOR
-  pure (lState, eBlockNo, lTables, utxoSz)
-
--- | Encode for LSM backend v1: state + epoch + utxoSize (tables are on disk).
-encodeCardanoLedgerStateLSM ::
-  (ExtLedgerState CardanoBlock EmptyMK -> Encoding) ->
-  ExtLedgerState CardanoBlock EmptyMK ->
-  EpochBlockNo ->
-  Word64 ->
-  Encoding
-encodeCardanoLedgerStateLSM encodeExt st ebn utxoSz =
-  encodeExt st <> toCBOR ebn <> toCBOR utxoSz
-
--- | Decode for LSM backend v0 (legacy): state + epoch only.
-decodeCardanoLedgerStateLSMV0 ::
-  (forall s. Decoder s (ExtLedgerState CardanoBlock EmptyMK)) ->
-  (forall s. Decoder s (ExtLedgerState CardanoBlock EmptyMK, EpochBlockNo, Word64))
-decodeCardanoLedgerStateLSMV0 decodeExt = do
-  lState <- decodeExt
-  eBlockNo <- fromCBOR
-  pure (lState, eBlockNo, 0)
-
--- | Decode for LSM backend v1: state + epoch + utxoSize.
-decodeCardanoLedgerStateLSMV1 ::
-  (forall s. Decoder s (ExtLedgerState CardanoBlock EmptyMK)) ->
-  (forall s. Decoder s (ExtLedgerState CardanoBlock EmptyMK, EpochBlockNo, Word64))
-decodeCardanoLedgerStateLSMV1 decodeExt = do
-  lState <- decodeExt
-  eBlockNo <- fromCBOR
-  utxoSz <- fromCBOR
-  pure (lState, eBlockNo, utxoSz)
-
--- | Which backend a snapshot was created with.
-data DbSyncSnapshotBackend = SnapMem | SnapLSM
-  deriving (Eq, Show)
-
--- | Current snapshot format version.
-currentSnapshotVersion :: Word
-currentSnapshotVersion = 1
-
-ledgerBackendToSnap :: LedgerBackend -> DbSyncSnapshotBackend
-ledgerBackendToSnap LedgerBackendInMemory = SnapMem
-ledgerBackendToSnap (LedgerBackendLSM _) = SnapLSM
-
-data LedgerStateFile = LedgerStateFile
-  { lsfSlotNo :: !SlotNo
-  , lsfHash :: !ByteString
-  , lsNewEpoch :: !(Strict.Maybe EpochNo)
-  , lsfBackend :: !(Maybe DbSyncSnapshotBackend) -- ^ Nothing = legacy v0
-  , lsfVersion :: !Word                    -- ^ 0 for legacy, 1+ for new format
-  , lsfFilePath :: !FilePath
-  }
-  deriving (Show)
+-- | Create initial db-sync state from genesis using the consensus API.
+initCardanoLedgerState :: HasLedgerEnv -> IO DbSyncStateRef
+initCardanoLedgerState env = do
+  consensusRef <- leInitGenesis env
+  fromConsensusStateRef ByronEpochBlockNo consensusRef
 
 newtype DepositsMap = DepositsMap {unDepositsMap :: Map ByteString Coin}
 
@@ -275,10 +220,10 @@ updatedCommittee membersToRemove membersToAdd newQuorum committee =
 -- | In-memory ledger DB. Checkpoints are stored newest-first.
 -- Uses StrictSeq for strict spine and elements.
 data LedgerDB = LedgerDB
-  { ledgerDbCheckpoints :: !(StrictSeq StateRef)
+  { ledgerDbCheckpoints :: !(StrictSeq DbSyncStateRef)
   }
 
-data SnapshotPoint = OnDisk LedgerStateFile | InMemory CardanoPoint
+data SnapshotPoint = OnDisk DiskSnapshot | InMemory CardanoPoint
 
 -- | Per-era pure getters and setters on @NewEpochState@. Note this is a bit of an abuse
 -- of the cardano-ledger/ouroboros-consensus public APIs, because ledger state is not
