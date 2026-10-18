@@ -18,6 +18,18 @@ import Cardano.Ledger.Coin (Coin (..))
 import qualified Cardano.Ledger.Compactible as Ledger
 import Cardano.Ledger.Conway.Core
 import Cardano.Ledger.Conway.PParams (ppMinFeeRefScriptCostPerByteL)
+import Cardano.Ledger.Dijkstra.PParams (
+  ppLeiosAnnouncementPeriodLengthL,
+  ppLeiosCommitteeSizeL,
+  ppLeiosDiffusionPeriodLengthL,
+  ppLeiosQuorumStakeThresholdL,
+  ppLeiosVotePeriodLengthL,
+  ppMaxEndorserBlockExUnitsL,
+  ppMaxEndorserBlockReferencesSizeL,
+  ppMaxEndorserBlockTxsSizeL,
+  ppMaxRefScriptSizePerEndorserBlockL,
+ )
+import Cardano.Ledger.Plutus.ExUnits (unOrdExUnits)
 import Cardano.Ledger.Plutus.Language (Language)
 import qualified Cardano.Ledger.Shelley.LedgerState as Shelley
 import Cardano.Prelude
@@ -68,6 +80,17 @@ data ProtoParams = ProtoParams
   , ppDRepDeposit :: !(Maybe Natural)
   , ppDRepActivity :: !(Maybe EpochInterval)
   , ppMinFeeRefScriptCostPerByte :: !(Maybe Rational)
+  , -- New for Dijkstra (Leios). All 'Nothing' before the Dijkstra era.
+    ppLeiosCommitteeSize :: !(Maybe Word16)
+  , ppLeiosQuorumStakeThreshold :: !(Maybe UnitInterval)
+  , ppLeiosAnnouncementPeriodLength :: !(Maybe Word32) -- milliseconds
+  , ppLeiosVotePeriodLength :: !(Maybe Word32) -- milliseconds
+  , ppLeiosDiffusionPeriodLength :: !(Maybe Word32) -- milliseconds
+  , ppLeiosMaxEbReferencesSize :: !(Maybe Word32)
+  , ppLeiosMaxEbTxsSize :: !(Maybe Word32)
+  , ppLeiosMaxEbExMem :: !(Maybe Word64)
+  , ppLeiosMaxEbExSteps :: !(Maybe Word64)
+  , ppLeiosMaxRefScriptSizePerEb :: !(Maybe Word32)
   }
 
 data Deposits = Deposits
@@ -154,6 +177,16 @@ fromDijkstraParams params =
     , ppDRepDeposit = Just . fromIntegral . unCoin $ params ^. ppDRepDepositL
     , ppDRepActivity = Just $ params ^. ppDRepActivityL
     , ppMinFeeRefScriptCostPerByte = Just $ Ledger.unboundRational $ params ^. ppMinFeeRefScriptCostPerByteL
+    , ppLeiosCommitteeSize = Just $ params ^. ppLeiosCommitteeSizeL
+    , ppLeiosQuorumStakeThreshold = Just $ params ^. ppLeiosQuorumStakeThresholdL
+    , ppLeiosAnnouncementPeriodLength = Just $ Ledger.unMilliseconds32 $ params ^. ppLeiosAnnouncementPeriodLengthL
+    , ppLeiosVotePeriodLength = Just $ Ledger.unMilliseconds32 $ params ^. ppLeiosVotePeriodLengthL
+    , ppLeiosDiffusionPeriodLength = Just $ Ledger.unMilliseconds32 $ params ^. ppLeiosDiffusionPeriodLengthL
+    , ppLeiosMaxEbReferencesSize = Just $ params ^. ppMaxEndorserBlockReferencesSizeL
+    , ppLeiosMaxEbTxsSize = Just $ params ^. ppMaxEndorserBlockTxsSizeL
+    , ppLeiosMaxEbExMem = Just . fromIntegral $ Alonzo.exUnitsMem (unOrdExUnits (params ^. ppMaxEndorserBlockExUnitsL))
+    , ppLeiosMaxEbExSteps = Just . fromIntegral $ Alonzo.exUnitsSteps (unOrdExUnits (params ^. ppMaxEndorserBlockExUnitsL))
+    , ppLeiosMaxRefScriptSizePerEb = Just $ params ^. ppMaxRefScriptSizePerEndorserBlockL
     }
 
 fromConwayParams :: PParams ConwayEra -> ProtoParams
@@ -196,6 +229,16 @@ fromConwayParams params =
     , ppDRepDeposit = Just . fromIntegral . unCoin $ params ^. ppDRepDepositL
     , ppDRepActivity = Just $ params ^. ppDRepActivityL
     , ppMinFeeRefScriptCostPerByte = Just $ Ledger.unboundRational $ params ^. ppMinFeeRefScriptCostPerByteL
+    , ppLeiosCommitteeSize = Nothing
+    , ppLeiosQuorumStakeThreshold = Nothing
+    , ppLeiosAnnouncementPeriodLength = Nothing
+    , ppLeiosVotePeriodLength = Nothing
+    , ppLeiosDiffusionPeriodLength = Nothing
+    , ppLeiosMaxEbReferencesSize = Nothing
+    , ppLeiosMaxEbTxsSize = Nothing
+    , ppLeiosMaxEbExMem = Nothing
+    , ppLeiosMaxEbExSteps = Nothing
+    , ppLeiosMaxRefScriptSizePerEb = Nothing
     }
 
 fromBabbageParams :: PParams BabbageEra -> ProtoParams
@@ -238,6 +281,16 @@ fromBabbageParams params =
     , ppDRepDeposit = Nothing
     , ppDRepActivity = Nothing
     , ppMinFeeRefScriptCostPerByte = Nothing
+    , ppLeiosCommitteeSize = Nothing
+    , ppLeiosQuorumStakeThreshold = Nothing
+    , ppLeiosAnnouncementPeriodLength = Nothing
+    , ppLeiosVotePeriodLength = Nothing
+    , ppLeiosDiffusionPeriodLength = Nothing
+    , ppLeiosMaxEbReferencesSize = Nothing
+    , ppLeiosMaxEbTxsSize = Nothing
+    , ppLeiosMaxEbExMem = Nothing
+    , ppLeiosMaxEbExSteps = Nothing
+    , ppLeiosMaxRefScriptSizePerEb = Nothing
     }
 
 fromAlonzoParams :: PParams AlonzoEra -> ProtoParams
@@ -280,6 +333,16 @@ fromAlonzoParams params =
     , ppDRepDeposit = Nothing
     , ppDRepActivity = Nothing
     , ppMinFeeRefScriptCostPerByte = Nothing
+    , ppLeiosCommitteeSize = Nothing
+    , ppLeiosQuorumStakeThreshold = Nothing
+    , ppLeiosAnnouncementPeriodLength = Nothing
+    , ppLeiosVotePeriodLength = Nothing
+    , ppLeiosDiffusionPeriodLength = Nothing
+    , ppLeiosMaxEbReferencesSize = Nothing
+    , ppLeiosMaxEbTxsSize = Nothing
+    , ppLeiosMaxEbExMem = Nothing
+    , ppLeiosMaxEbExSteps = Nothing
+    , ppLeiosMaxRefScriptSizePerEb = Nothing
     }
 
 fromShelleyParams :: (ProtVerAtMost era 6, ProtVerAtMost era 4, EraPParams era) => PParams era -> ProtoParams
@@ -322,4 +385,14 @@ fromShelleyParams params =
     , ppDRepDeposit = Nothing
     , ppDRepActivity = Nothing
     , ppMinFeeRefScriptCostPerByte = Nothing
+    , ppLeiosCommitteeSize = Nothing
+    , ppLeiosQuorumStakeThreshold = Nothing
+    , ppLeiosAnnouncementPeriodLength = Nothing
+    , ppLeiosVotePeriodLength = Nothing
+    , ppLeiosDiffusionPeriodLength = Nothing
+    , ppLeiosMaxEbReferencesSize = Nothing
+    , ppLeiosMaxEbTxsSize = Nothing
+    , ppLeiosMaxEbExMem = Nothing
+    , ppLeiosMaxEbExSteps = Nothing
+    , ppLeiosMaxRefScriptSizePerEb = Nothing
     }

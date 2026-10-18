@@ -173,6 +173,17 @@ insertEpochParam syncEnv blkId (EpochNo epoch) params nonce = do
       , DB.epochParamDrepDeposit = DB.DbWord64 . fromIntegral <$> Generic.ppDRepDeposit params
       , DB.epochParamDrepActivity = fromIntegral . unEpochInterval <$> Generic.ppDRepActivity params
       , DB.epochParamMinFeeRefScriptCostPerByte = fromRational <$> Generic.ppMinFeeRefScriptCostPerByte params
+      , -- Leios (Dijkstra) protocol parameters; Nothing before the Dijkstra era.
+        DB.epochParamLeiosCommitteeSize = DB.DbWord64 . fromIntegral <$> Generic.ppLeiosCommitteeSize params
+      , DB.epochParamLeiosQuorumStakeThreshold = toDouble <$> Generic.ppLeiosQuorumStakeThreshold params
+      , DB.epochParamLeiosAnnouncementPeriodLength = DB.DbWord64 . fromIntegral <$> Generic.ppLeiosAnnouncementPeriodLength params
+      , DB.epochParamLeiosVotePeriodLength = DB.DbWord64 . fromIntegral <$> Generic.ppLeiosVotePeriodLength params
+      , DB.epochParamLeiosDiffusionPeriodLength = DB.DbWord64 . fromIntegral <$> Generic.ppLeiosDiffusionPeriodLength params
+      , DB.epochParamLeiosMaxEbReferencesSize = DB.DbWord64 . fromIntegral <$> Generic.ppLeiosMaxEbReferencesSize params
+      , DB.epochParamLeiosMaxEbTxsSize = DB.DbWord64 . fromIntegral <$> Generic.ppLeiosMaxEbTxsSize params
+      , DB.epochParamLeiosMaxEbExMem = DB.DbWord64 <$> Generic.ppLeiosMaxEbExMem params
+      , DB.epochParamLeiosMaxEbExSteps = DB.DbWord64 <$> Generic.ppLeiosMaxEbExSteps params
+      , DB.epochParamLeiosMaxRefScriptSizePerEb = DB.DbWord64 . fromIntegral <$> Generic.ppLeiosMaxRefScriptSizePerEb params
       , DB.epochParamBlockId = blkId
       }
 

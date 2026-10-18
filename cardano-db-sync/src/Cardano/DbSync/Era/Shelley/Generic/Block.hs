@@ -33,6 +33,7 @@ import Cardano.Ledger.Alonzo.Scripts (Prices)
 import qualified Cardano.Ledger.BaseTypes as Ledger
 import qualified Cardano.Ledger.Block as Ledger
 import qualified Cardano.Ledger.Core as Ledger
+import Cardano.Ledger.Dijkstra.BlockBody (DijkstraEraBlockBody (..))
 import Cardano.Ledger.Keys (KeyHash, KeyRole (..), hashKey)
 import Cardano.Prelude
 import Cardano.Protocol.Crypto (Crypto, StandardCrypto, VRF)
@@ -68,6 +69,9 @@ data Block = Block
   , blkVrfKey :: !Text
   , blkOpCert :: !ByteString
   , blkOpCertCounter :: !Word64
+  , -- Whether the block body carries a Leios certificate, ie whether this block
+    -- certifies an endorser block. Always 'False' before the Dijkstra era.
+    blkHasLeiosCert :: !Bool
   , blkTxs :: [Tx] -- intentionally left lazy to delay the tx transformation
   }
 
@@ -85,6 +89,7 @@ fromAllegraBlock blk =
     , blkVrfKey = blockVrfKeyView $ blockVrfVkTPraos blk
     , blkOpCert = blockOpCertKeyTPraos blk
     , blkOpCertCounter = blockOpCertCounterTPraos blk
+    , blkHasLeiosCert = False
     , blkTxs = map fromAllegraTx (getTxs blk)
     }
 
@@ -102,6 +107,7 @@ fromShelleyBlock blk =
     , blkVrfKey = blockVrfKeyView $ blockVrfVkTPraos blk
     , blkOpCert = blockOpCertKeyTPraos blk
     , blkOpCertCounter = blockOpCertCounterTPraos blk
+    , blkHasLeiosCert = False
     , blkTxs = map fromShelleyTx (getTxs blk)
     }
 
@@ -119,6 +125,7 @@ fromMaryBlock blk =
     , blkVrfKey = blockVrfKeyView $ blockVrfVkTPraos blk
     , blkOpCert = blockOpCertKeyTPraos blk
     , blkOpCertCounter = blockOpCertCounterTPraos blk
+    , blkHasLeiosCert = False
     , blkTxs = map fromMaryTx (getTxs blk)
     }
 
@@ -136,6 +143,7 @@ fromAlonzoBlock iope mprices blk =
     , blkVrfKey = blockVrfKeyView $ blockVrfVkTPraos blk
     , blkOpCert = blockOpCertKeyTPraos blk
     , blkOpCertCounter = blockOpCertCounterTPraos blk
+    , blkHasLeiosCert = False
     , blkTxs = map (fromAlonzoTx iope mprices) (getTxs blk)
     }
 
@@ -153,6 +161,7 @@ fromBabbageBlock iope mprices blk =
     , blkVrfKey = blockVrfKeyView $ blockVrfVkPraos blk
     , blkOpCert = blockOpCertKeyPraos blk
     , blkOpCertCounter = blockOpCertCounterPraos blk
+    , blkHasLeiosCert = False
     , blkTxs = map (fromBabbageTx iope mprices) (getTxs blk)
     }
 
@@ -170,6 +179,7 @@ fromConwayBlock iope mprices blk =
     , blkVrfKey = blockVrfKeyView $ blockVrfVkPraos blk
     , blkOpCert = blockOpCertKeyPraos blk
     , blkOpCertCounter = blockOpCertCounterPraos blk
+    , blkHasLeiosCert = False
     , blkTxs = map (fromConwayTx iope mprices) (getTxs blk)
     }
 
@@ -187,6 +197,7 @@ fromDijkstraBlock iope mprices blk =
     , blkVrfKey = blockVrfKeyView $ blockVrfVkPraos blk
     , blkOpCert = blockOpCertKeyPraos blk
     , blkOpCertCounter = blockOpCertCounterPraos blk
+    , blkHasLeiosCert = hasLeiosCert blk
     , blkTxs = map (fromDijkstraTx iope mprices) (getTxs blk)
     }
 
@@ -194,6 +205,12 @@ fromDijkstraBlock iope mprices blk =
 
 getTxs :: forall p era. Ledger.EraBlockBody era => ShelleyBlock p era -> [(Word64, Ledger.Tx Ledger.TopTx era)]
 getTxs blk = zip [0 ..] $ toList (Ledger.blockBody (Consensus.shelleyBlockRaw blk) ^. Ledger.txSeqBlockBodyL)
+
+-- | Whether the block body carries a Leios certificate. Only a Dijkstra body has a
+-- place to put one; the certificate is what makes the block a certifying block.
+hasLeiosCert :: DijkstraEraBlockBody era => ShelleyBlock p era -> Bool
+hasLeiosCert blk =
+  Ledger.isSJust (Ledger.blockBody (Consensus.shelleyBlockRaw blk) ^. leiosCertBlockBodyL)
 
 blockHeader :: ShelleyBlock p era -> ShelleyProtocolHeader p
 blockHeader = Ledger.blockHeader . Consensus.shelleyBlockRaw
