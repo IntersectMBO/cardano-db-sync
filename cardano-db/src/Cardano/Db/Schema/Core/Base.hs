@@ -75,6 +75,8 @@ data Block = Block
   , blockVrfKey :: !(Maybe Text)
   , blockOpCert :: !(Maybe ByteString) -- sqltype=hash32type
   , blockOpCertCounter :: !(Maybe Word64) -- sqltype=hash63type
+  -- Leios specific
+  , blockHasLeiosCert :: !Bool
   }
   deriving (Eq, Show, Generic)
 
@@ -106,6 +108,7 @@ blockDecoder =
     <*> D.column (D.nullable D.text) -- blockVrfKey
     <*> D.column (D.nullable D.bytea) -- blockOpCert
     <*> D.column (D.nullable $ fromIntegral <$> D.int8) -- blockOpCertCounter
+    <*> D.column (D.nonNullable D.bool) -- blockHasLeiosCert
 
 blockEncoder :: E.Params Block
 blockEncoder =
@@ -125,6 +128,7 @@ blockEncoder =
     , blockVrfKey >$< E.param (E.nullable E.text)
     , blockOpCert >$< E.param (E.nullable E.bytea)
     , blockOpCertCounter >$< E.param (E.nullable $ fromIntegral >$< E.int8)
+    , blockHasLeiosCert >$< E.param (E.nonNullable E.bool)
     ]
 
 -----------------------------------------------------------------------------------------------------------------------------------
@@ -148,6 +152,9 @@ data Tx = Tx
   , txScriptSize :: !Word64 -- sqltype=word31type
   -- New for Conway
   , txTreasuryDonation :: !DbLovelace -- sqltype=lovelace default=0
+  -- New for Dijkstra: nested (sub-)transactions. NULL for a normal / top-level tx;
+  -- for a sub-transaction it is the tx.id of the enclosing top-level tx.
+  , txParentTxId :: !(Maybe TxId) -- noreference
   }
   deriving (Show, Eq, Generic)
 
@@ -176,6 +183,7 @@ txDecoder =
     <*> D.column (D.nonNullable D.bool) -- txValidContract
     <*> D.column (D.nonNullable $ fromIntegral <$> D.int8) -- txScriptSize
     <*> dbLovelaceDecoder -- txTreasuryDonation
+    <*> maybeIdDecoder TxId -- txParentTxId
 
 txEncoder :: E.Params Tx
 txEncoder =
@@ -192,6 +200,7 @@ txEncoder =
     , txValidContract >$< E.param (E.nonNullable E.bool)
     , txScriptSize >$< E.param (E.nonNullable $ fromIntegral >$< E.int8)
     , txTreasuryDonation >$< dbLovelaceEncoder
+    , txParentTxId >$< maybeIdEncoder getTxId
     ]
 
 -----------------------------------------------------------------------------------------------------------------------------------
