@@ -27,7 +27,7 @@ import Data.Aeson (FromJSON (..), Object, (.!=), (.:), (.:?))
 import qualified Data.Aeson as Aeson
 import qualified Data.Aeson.Key as Key
 import qualified Data.Aeson.KeyMap as KeyMap
-import Data.Aeson.Types (Parser)
+import Data.Aeson.Types (Parser, parseFail)
 import qualified Data.ByteString.Char8 as BS
 import qualified Data.List as List
 import qualified Data.Yaml as Yaml
@@ -51,6 +51,11 @@ data NodeConfig = NodeConfig
   , ncDijkstraGenesisFile :: !(Maybe GenesisFile)
   , ncDijkstraGenesisHash :: !(Maybe GenesisHashDijkstra)
   , ncRequiresNetworkMagic :: !RequiresNetworkMagic
+  , ncExperimentalHardForksEnabled :: !Bool
+  -- ^ Whether the node was configured to allow the not-yet-released hard fork
+  -- eras. It decides the highest protocol version db-sync is prepared to
+  -- follow, and whether the Dijkstra hard-fork trigger is honoured at all, so
+  -- db-sync has to read it exactly as the node does to replay the same chain.
   , ncByronProtocolVersion :: !Byron.ProtocolVersion
   , -- Shelley hardfok parameters
     ncShelleyHardFork :: !(CardanoHardForkTrigger (ShelleyBlock (TPraos StandardCrypto) ShelleyEra))
@@ -173,6 +178,7 @@ instance FromJSON NodeConfig where
           <*> (o .:? "DijkstraGenesisFile")
           <*> (o .:? "DijkstraGenesisHash")
           <*> (o .: "RequiresNetworkMagic")
+          <*> parseExperimentalHardForksEnabled o
           <*> parseByronProtocolVersion o
           <*> parseShelleyHardForkEpoch o
           <*> parseAllegraHardForkEpoch o
@@ -181,6 +187,21 @@ instance FromJSON NodeConfig where
           <*> parseBabbageHardForkEpoch o
           <*> parseConwayHardForkEpoch o
           <*> parseDijkstraHardForkEpoch o
+
+      -- 'TestEnableDevelopmentHardForkEras' is the former name of
+      -- 'ExperimentalHardForksEnabled'. Either name is accepted and the default is
+      -- False; only a config that sets both, disagreeing, is rejected. The node
+      -- rejects the old name outright, but for db-sync the value is unambiguous,
+      -- and refusing to start adds nothing.
+      parseExperimentalHardForksEnabled :: Object -> Parser Bool
+      parseExperimentalHardForksEnabled o = do
+        mValue <- o .:? "ExperimentalHardForksEnabled"
+        mOldValue <- o .:? "TestEnableDevelopmentHardForkEras"
+        case (mValue, mOldValue) of
+          (Just value, Just oldValue)
+            | value /= oldValue ->
+                parseFail "ExperimentalHardForksEnabled and its former name TestEnableDevelopmentHardForkEras are both set, to different values"
+          _otherwise -> pure (fromMaybe False (mValue <|> mOldValue))
 
       -- The v2 format dropped these three keys. Nothing in db-sync depends on the
       -- value: it is forwarded to Consensus.byronProtocolVersion, two lines above a
@@ -235,9 +256,16 @@ instance FromJSON NodeConfig where
           , pure CardanoTriggerHardForkAtDefaultVersion
           ]
 
+      -- The node only reads the Dijkstra trigger when the experimental eras are
+      -- enabled, so a config that names an epoch without enabling them does not
+      -- fork early.
       parseDijkstraHardForkEpoch :: Object -> Parser (CardanoHardForkTrigger (ShelleyBlock (Praos StandardCrypto) DijkstraEra))
-      parseDijkstraHardForkEpoch o =
-        asum
-          [ CardanoTriggerHardForkAtEpoch <$> o .: "TestDijkstraHardForkAtEpoch"
-          , pure CardanoTriggerHardForkAtDefaultVersion
-          ]
+      parseDijkstraHardForkEpoch o = do
+        experimental <- parseExperimentalHardForksEnabled o
+        if experimental
+          then
+            asum
+              [ CardanoTriggerHardForkAtEpoch <$> o .: "TestDijkstraHardForkAtEpoch"
+              , pure CardanoTriggerHardForkAtDefaultVersion
+              ]
+          else pure CardanoTriggerHardForkAtDefaultVersion

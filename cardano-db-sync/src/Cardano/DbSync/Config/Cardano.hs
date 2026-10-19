@@ -109,7 +109,16 @@ mkProtocolInfoCardano genesisConfig shelleyCred = do
               { Consensus.shelleyBasedInitialNonce = shelleyPraosNonce genesisHash
               , Consensus.shelleyBasedLeaderCredentials = shelleyCred
               }
-        , cardanoProtocolVersion = ProtVer (natVersion @12) 0
+        , -- This ends up as consensus' 'MaxMajorProtVer', the highest protocol
+          -- version db-sync is prepared to follow: once the chain's major version
+          -- exceeds it, the ledger rules declare this node obsolete rather than
+          -- carry on with rules it does not implement. So it has to mirror the
+          -- node exactly, Dijkstra's version only once the experimental eras are
+          -- enabled, otherwise Conway's maximum.
+          cardanoProtocolVersion =
+            if dncExperimentalHardForksEnabled dnc
+              then ProtVer (natVersion @12) 0
+              else ProtVer (natVersion @11) 0
         , cardanoLedgerTransitionConfig =
             Ledger.mkLatestTransitionConfig
               shelleyGenesis
