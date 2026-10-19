@@ -365,11 +365,15 @@ drepDistrRollback =
     epoch1 <- fillUntilNextEpoch interpreter mockServer
     assertBlockNoBackoff dbSync (2 + length epoch0 + length epoch1)
 
-    -- Verify DrepDistr for epoch 2 was inserted
+    -- Verify DrepDistr for epoch 2 was inserted. The extra 5 lovelace over the
+    -- 10_000 delegated is the delegator's reward for epoch 0, which becomes
+    -- spendable in epoch 2: on a mock chain that hard forks at epoch 0 consensus
+    -- seeds the set and go stake snapshots at genesis, so rewards are earned an
+    -- epoch earlier than on a network that boots through Byron.
     assertEqQuery
       dbSync
       (DB.queryDRepDistrAmount (unCredentialHash drepId) 2)
-      10_000
+      10_005
       "Expected DrepDistr for epoch 2 after crossing boundary"
 
     -- Identify the epoch 2 boundary block (last block of epoch1 list)
@@ -404,7 +408,7 @@ drepDistrRollback =
     assertEqQuery
       dbSync
       (DB.queryDRepDistrAmount (unCredentialHash drepId) 2)
-      10_000
+      10_005
       "DrepDistr for epoch 2 should be re-inserted after replay through boundary"
   where
     testLabel = "conwayDrepDistrRollback"
