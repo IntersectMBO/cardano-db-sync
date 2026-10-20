@@ -97,8 +97,8 @@ fromDijkstraTx ioExtraPlutus mprices (blkIndex, tx) =
     --     (StrictMaybe Data)) — script-gated credentials; only indexes script usage.
     --   * accountBalanceIntervals / startingAccountBalanceIntervals — pure validation
     --     assertions the ledger already enforced; low indexing value, likely skip.
-    -- Leios protocol parameters are captured on epoch_param but NOT param_proposal yet
-    -- (see ParamProposal.hs TODO(Dijkstra)).
+    -- Leios protocol parameters are captured on both epoch_param and param_proposal
+    -- (see ProtoParams.hs and ParamProposal.hs).
 
     txId :: TxId
     txId = mkTxId tx

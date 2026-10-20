@@ -1,3 +1,7 @@
+-- EXPERIMENTAL (Dijkstra): provisional schema for an unreleased era, whose protocol
+-- parameters are still changing; see the note at the top of doc/schema.md. These columns
+-- may be amended or dropped by a later migration.
+
 -- Leios visibility on the block table. has_leios_cert is true for a Dijkstra block whose
 -- body carries a Leios certificate, which is what makes it a certifying block. False for
 -- every pre-Dijkstra block, and for a Dijkstra block that certifies nothing.

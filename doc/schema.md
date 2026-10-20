@@ -2,6 +2,8 @@
 
 **Note:** This file is maintained manually and should be updated on the release branch whenever the database schema changes. (It was previously auto-generated, but the generator was removed during the Persistent->Hasql migration.)
 
+**Experimental: Dijkstra and Leios.** The columns and enum values below marked `New in 13.7-Dijkstra (experimental)` exist so that db-sync can follow a Dijkstra test network. The Dijkstra ledger era is unreleased and its protocol parameters are still changing, so this part of the schema is provisional: it may be renamed, re-typed or dropped in a later db-sync release without the deprecation period the rest of the schema gets. On every network that has not forked to Dijkstra — which today means all of them — these columns are NULL, or false for a boolean. Treat them as a preview and do not build anything you intend to keep on top of them yet. One caveat on reverting: Postgres cannot remove a value from an enum type once it has been added, so the `plutusV4` and `guard` values are permanent even if the features that introduced them change.
+
 ### `schema_version`
 
 The version of the database schema. Schema versioning is split into three stages as detailed below. This table should only ever have a single row.
@@ -64,6 +66,7 @@ A table for blocks on the chain.
 | `vrf_key` | string | The VRF key of the creator of this block. |
 | `op_cert` | hash32type | The hash of the operational certificate of the block producer. |
 | `op_cert_counter` | word63type | The value of the counter used to produce the operational certificate. |
+| `has_leios_cert` | boolean | True for a Dijkstra block whose body carries a Leios certificate, which is what makes it a certifying block. False for every pre-Dijkstra block, and for a Dijkstra block that certifies nothing. New in 13.7-Dijkstra (experimental). |
 
 ### `tx`
 
@@ -86,6 +89,7 @@ A table for transactions within a block on the chain.
 | `valid_contract` | boolean | False if the contract is invalid. True if the contract is valid or there is no contract. |
 | `script_size` | word31type | The sum of the script sizes (in bytes) of scripts in the transaction. |
 | `treasury_donation` | lovelace |  |
+| `parent_tx_id` | integer (64) | For a Dijkstra nested (sub-)transaction, the `tx` table index of the enclosing top-level transaction. A sub-transaction has its own TxId and is stored as an ordinary `tx` row, with its own inputs, outputs and certificates. NULL for a top-level transaction. New in 13.7-Dijkstra (experimental). |
 
 ### `tx_cbor`
 
@@ -560,7 +564,7 @@ A table containing redeemers. A redeemer is provided for all items that are vali
 | `unit_mem` | word63type | The budget in Memory to run a script. |
 | `unit_steps` | word63type | The budget in Cpu steps to run a script. |
 | `fee` | lovelace | The budget in fees to run a script. The fees depend on the ExUnits and the current prices. Is null when --disable-ledger is enabled. New in v13: became nullable. |
-| `purpose` | scriptpurposetype | What kind of validation this redeemer is used for. It can be one of 'spend', 'mint', 'cert', 'reward', 'vote', 'propose', 'guard'. 'guard' is new in the Dijkstra era. |
+| `purpose` | scriptpurposetype | What kind of validation this redeemer is used for. It can be one of 'spend', 'mint', 'cert', 'reward', 'vote', 'propose', 'guard'. A 'guard' redeemer runs the script of a credential that gates a transaction. New in 13.7-Dijkstra (experimental). |
 | `index` | word31type | The index of the redeemer pointer in the transaction. |
 | `script_hash` | hash28type | The script hash this redeemer is used for. |
 | `redeemer_data_id` | integer (64) | The data related to this redeemer. New in v13: renamed from datum_id. |
@@ -684,6 +688,16 @@ A table containing block chain parameter change proposals.
 | `drep_activity` | word64type | DRep activity period. New in 13.2-Conway. |
 | `min_fee_ref_script_cost_per_byte` | double |  |
 | `registered_tx_id` | integer (64) | The Tx table index for the transaction that contains this parameter proposal. |
+| `leios_committee_size` | word64type | The number of seats on the Leios voting committee. New in 13.7-Dijkstra (experimental). |
+| `leios_quorum_stake_threshold` | double | The fraction of committee stake that must vote for an endorser block before it counts as certified. New in 13.7-Dijkstra (experimental). |
+| `leios_announcement_period_length` | word64type | The length of the Leios announcement period, in milliseconds. New in 13.7-Dijkstra (experimental). |
+| `leios_vote_period_length` | word64type | The length of the Leios voting period, in milliseconds. New in 13.7-Dijkstra (experimental). |
+| `leios_diffusion_period_length` | word64type | The length of the Leios diffusion period, in milliseconds. New in 13.7-Dijkstra (experimental). |
+| `leios_max_eb_references_size` | word64type | The maximum total size (in bytes) of the transaction references an endorser block may carry. New in 13.7-Dijkstra (experimental). |
+| `leios_max_eb_txs_size` | word64type | The maximum total size (in bytes) of the transactions an endorser block may carry. New in 13.7-Dijkstra (experimental). |
+| `leios_max_eb_ex_mem` | word64type | The maximum script execution memory an endorser block may use; the memory half of the ledger's endorser-block ExUnits. New in 13.7-Dijkstra (experimental). |
+| `leios_max_eb_ex_steps` | word64type | The maximum script execution steps an endorser block may use; the steps half of the same ExUnits pair. New in 13.7-Dijkstra (experimental). |
+| `leios_max_ref_script_size_per_eb` | word64type | The maximum total reference-script size (in bytes) per endorser block. New in 13.7-Dijkstra (experimental). |
 
 ### `epoch_param`
 
@@ -748,6 +762,16 @@ The accepted protocol parameters for an epoch.
 | `drep_activity` | word64type | DRep activity period. New in 13.2-Conway. |
 | `min_fee_ref_script_cost_per_byte` | double |  |
 | `block_id` | integer (64) | The Block table index for the first block where these parameters are valid. |
+| `leios_committee_size` | word64type | The number of seats on the Leios voting committee. New in 13.7-Dijkstra (experimental). |
+| `leios_quorum_stake_threshold` | double | The fraction of committee stake that must vote for an endorser block before it counts as certified. New in 13.7-Dijkstra (experimental). |
+| `leios_announcement_period_length` | word64type | The length of the Leios announcement period, in milliseconds. New in 13.7-Dijkstra (experimental). |
+| `leios_vote_period_length` | word64type | The length of the Leios voting period, in milliseconds. New in 13.7-Dijkstra (experimental). |
+| `leios_diffusion_period_length` | word64type | The length of the Leios diffusion period, in milliseconds. New in 13.7-Dijkstra (experimental). |
+| `leios_max_eb_references_size` | word64type | The maximum total size (in bytes) of the transaction references an endorser block may carry. New in 13.7-Dijkstra (experimental). |
+| `leios_max_eb_txs_size` | word64type | The maximum total size (in bytes) of the transactions an endorser block may carry. New in 13.7-Dijkstra (experimental). |
+| `leios_max_eb_ex_mem` | word64type | The maximum script execution memory an endorser block may use; the memory half of the ledger's endorser-block ExUnits. New in 13.7-Dijkstra (experimental). |
+| `leios_max_eb_ex_steps` | word64type | The maximum script execution steps an endorser block may use; the steps half of the same ExUnits pair. New in 13.7-Dijkstra (experimental). |
+| `leios_max_ref_script_size_per_eb` | word64type | The maximum total reference-script size (in bytes) per endorser block. New in 13.7-Dijkstra (experimental). |
 
 ### `cost_model`
 

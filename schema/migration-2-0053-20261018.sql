@@ -1,3 +1,7 @@
+-- EXPERIMENTAL (Dijkstra): provisional schema for an unreleased era, whose protocol
+-- parameters are still changing; see the note at the top of doc/schema.md. These columns
+-- may be amended or dropped by a later migration.
+
 -- The Leios (Dijkstra) protocol parameters, recorded per epoch on epoch_param. The
 -- committee size and quorum threshold govern endorser-block certification; the three
 -- period lengths are in milliseconds; the rest are the endorser-block limits, namely

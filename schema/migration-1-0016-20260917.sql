@@ -1,3 +1,7 @@
+-- EXPERIMENTAL (Dijkstra): provisional schema for an unreleased era; see the note at the
+-- top of doc/schema.md. Note that Postgres cannot remove a value from an enum type once
+-- it has been added, so this value is permanent even if the feature behind it changes.
+
 -- Hand written migration to add the Dijkstra Plutus V4 script language to the
 -- scripttype enum. The Haskell ScriptType already carries PlutusV4; this makes the
 -- database enum accept it (ALTER TYPE ... ADD VALUE cannot run in the same

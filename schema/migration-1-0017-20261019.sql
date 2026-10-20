@@ -1,3 +1,7 @@
+-- EXPERIMENTAL (Dijkstra): provisional schema for an unreleased era; see the note at the
+-- top of doc/schema.md. Note that Postgres cannot remove a value from an enum type once
+-- it has been added, so this value is permanent even if the feature behind it changes.
+
 -- Hand written migration to add the Dijkstra 'guard' script purpose to the
 -- scriptpurposetype enum. A guard redeemer runs the script of a credential that
 -- gates a Dijkstra transaction ('guards' / 'requiredTopLevelGuards'); until now such

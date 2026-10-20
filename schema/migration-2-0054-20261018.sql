@@ -1,3 +1,7 @@
+-- EXPERIMENTAL (Dijkstra): provisional schema for an unreleased era, whose protocol
+-- parameters are still changing; see the note at the top of doc/schema.md. These columns
+-- may be amended or dropped by a later migration.
+
 -- The Leios (Dijkstra) protocol parameters as they appear in governance parameter-change
 -- proposals: committee size, quorum stake threshold, the announcement/vote/diffusion periods,
 -- and the endorser-block limits. Recorded on param_proposal; NULL for pre-Dijkstra proposals

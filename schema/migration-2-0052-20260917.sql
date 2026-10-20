@@ -1,3 +1,7 @@
+-- EXPERIMENTAL (Dijkstra): provisional schema for an unreleased era, whose protocol
+-- parameters are still changing; see the note at the top of doc/schema.md. These columns
+-- may be amended or dropped by a later migration.
+
 -- Dijkstra nested (sub-)transactions. A sub-transaction has its own TxId, so it is
 -- stored as an ordinary tx row (its own inputs/outputs/certs) with parent_tx_id set to
 -- the tx.id of the enclosing top-level transaction. NULL for a normal / top-level tx.
