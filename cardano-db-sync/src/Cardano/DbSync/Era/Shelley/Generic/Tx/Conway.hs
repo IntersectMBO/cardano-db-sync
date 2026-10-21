@@ -70,6 +70,7 @@ fromConwayTx ioExtraPlutus mprices (blkIndex, tx) =
     , txScripts = getScripts tx
     , txGuards = [] -- no transaction guards before Dijkstra
     , txRequiredGuards = [] -- no transaction guards before Dijkstra
+    , txAccountBalanceIntervals = [] -- no account balance intervals before Dijkstra
     , txExtraKeyWitnesses = extraKeyWits txBody
     , txVotingProcedure = Map.toList $ fmap (Map.toList . fmap VotingC) (unVotingProcedures $ ctbVotingProcedures txBody)
     , txProposalProcedure = zipWith mkProposalIndex [0 ..] $ map ProposalC $ toList $ ctbProposalProcedures txBody

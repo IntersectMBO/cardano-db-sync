@@ -1479,6 +1479,16 @@ insertTxRequiredGuardStmt =
 insertTxRequiredGuard :: HasCallStack => SCB.TxRequiredGuard -> DbM Id.TxRequiredGuardId
 insertTxRequiredGuard reqGuard = runSession mkDbCallStack $ HsqlSes.statement reqGuard insertTxRequiredGuardStmt
 
+insertTxAccountBalanceIntervalStmt :: HsqlStmt.Statement SCB.TxAccountBalanceInterval Id.TxAccountBalanceIntervalId
+insertTxAccountBalanceIntervalStmt =
+  insert
+    SCB.txAccountBalanceIntervalEncoder
+    (WithResult $ HsqlD.singleRow $ Id.idDecoder Id.TxAccountBalanceIntervalId)
+
+insertTxAccountBalanceInterval :: HasCallStack => SCB.TxAccountBalanceInterval -> DbM Id.TxAccountBalanceIntervalId
+insertTxAccountBalanceInterval interval =
+  runSession mkDbCallStack $ HsqlSes.statement interval insertTxAccountBalanceIntervalStmt
+
 insertLeiosCertStmt :: HsqlStmt.Statement SCB.LeiosCert Id.LeiosCertId
 insertLeiosCertStmt =
   insert

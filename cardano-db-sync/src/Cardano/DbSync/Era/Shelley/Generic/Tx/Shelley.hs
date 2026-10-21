@@ -81,6 +81,7 @@ fromShelleyTx (blkIndex, tx) =
     , txScripts = scripts
     , txGuards = [] -- no transaction guards before Dijkstra
     , txRequiredGuards = [] -- no transaction guards before Dijkstra
+    , txAccountBalanceIntervals = [] -- no account balance intervals before Dijkstra
     , txExtraKeyWitnesses = []
     , txVotingProcedure = []
     , txProposalProcedure = []

@@ -28,6 +28,7 @@ import Cardano.Ledger.BaseTypes
 import Cardano.Ledger.Conway.Governance
 import qualified Cardano.Ledger.Core as Core
 import qualified Cardano.Ledger.Credential as Ledger
+import Cardano.Ledger.Dijkstra.Scripts (AccountBalanceInterval (..), AccountBalanceIntervals (..))
 import Cardano.Ledger.Dijkstra.TxBody
 import qualified Cardano.Ledger.Keys as Ledger
 import Cardano.Ledger.Mary.Value (MaryValue (..), MultiAsset (..))
@@ -84,6 +85,9 @@ fromDijkstraTx ioExtraPlutus mprices (blkIndex, tx) =
     , txScripts = getDijkstraScripts tx
     , txGuards = mkGuards $ dtbGuards txBody
     , txRequiredGuards = mkRequiredGuards $ dtbRequiredTopLevelGuards txBody
+    , txAccountBalanceIntervals =
+        mkAccountBalanceIntervals False (dtbAccountBalanceIntervals txBody)
+          <> mkAccountBalanceIntervals True (dtbStartingAccountBalanceIntervals txBody)
     , txExtraKeyWitnesses = extraKeyWits txBody
     , txVotingProcedure = Map.toList $ fmap (Map.toList . fmap VotingD) (unVotingProcedures $ dtbVotingProcedures txBody)
     , txProposalProcedure = zipWith mkProposalIndex [0 ..] $ map ProposalD $ toList $ dtbProposalProcedures txBody
@@ -97,12 +101,9 @@ fromDijkstraTx ioExtraPlutus mprices (blkIndex, tx) =
     txBody :: Core.TxBody Core.TopTx DijkstraEra
     txBody = tx ^. Core.bodyTxL
 
-    -- TODO(Dijkstra): the following new tx-body fields are not yet captured. They are
-    -- deferred rather than silently dropped without a note:
-    --   * accountBalanceIntervals / startingAccountBalanceIntervals — pure validation
-    --     assertions the ledger already enforced; low indexing value, likely skip.
-    -- directDeposits and the two guard sets are captured, on both the top-level tx and
-    -- sub-transactions.
+    -- directDeposits, the two guard sets and the account balance intervals are captured,
+    -- on both the top-level tx and sub-transactions. The one body field left is
+    -- currentTreasuryValue, which Conway also carries and db-sync has never stored.
     -- Leios protocol parameters are captured on both epoch_param and param_proposal
     -- (see ProtoParams.hs and ParamProposal.hs).
 
@@ -175,6 +176,9 @@ fromDijkstraSubTx ioExtraPlutus mprices blkIndex tx =
     , txScripts = getDijkstraScripts tx
     , txGuards = mkGuards $ dstbGuards txBody
     , txRequiredGuards = mkRequiredGuards $ dstbRequiredTopLevelGuards txBody
+    , -- A sub-transaction body asserts balances against the threaded account state only;
+      -- 'startingAccountBalanceIntervals' is carried by the top-level body alone.
+      txAccountBalanceIntervals = mkAccountBalanceIntervals False $ dstbAccountBalanceIntervals txBody
     , txExtraKeyWitnesses = extraKeyWits txBody
     , -- A sub-transaction body carries its own governance: votes, proposals and a
       -- treasury donation of its own. A proposal made in a sub-tx is identified by that
@@ -230,6 +234,29 @@ mkRequiredGuards = map mkRequiredGuard . Map.toList
         }
 
     mkDatum dt = mkTxData (Alonzo.hashData dt, dt)
+
+-- | A tx body's balance assertions about accounts. Both of a body's assertion sets have
+-- this shape; 'starting' says which one is being converted, since the two are checked
+-- against different account states (see 'TxAccountBalanceInterval').
+mkAccountBalanceIntervals :: Bool -> AccountBalanceIntervals DijkstraEra -> [TxAccountBalanceInterval]
+mkAccountBalanceIntervals starting =
+  map mkInterval . Map.toList . unAccountBalanceIntervals
+  where
+    mkInterval (account, interval) =
+      TxAccountBalanceInterval
+        { txabiStarting = starting
+        , txabiAccount = account
+        , txabiLowerBound = lowerBound
+        , txabiUpperBound = upperBound
+        , txabiExactValue = exactValue
+        }
+      where
+        (lowerBound, upperBound, exactValue) =
+          case interval of
+            AccountBalanceLowerBound l -> (Just $ unInclusive l, Nothing, Nothing)
+            AccountBalanceUpperBound u -> (Nothing, Just $ unExclusive u, Nothing)
+            AccountBalanceBothBounds l u -> (Just $ unInclusive l, Just $ unExclusive u, Nothing)
+            AccountBalanceExact c -> (Nothing, Nothing, Just c)
 
 -- | A tx body's direct deposits: lovelace paid straight into an account, keyed by the
 -- account address. Carried by both top-level and sub-transaction bodies.

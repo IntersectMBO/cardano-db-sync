@@ -49,6 +49,7 @@ fromMaryTx (blkIndex, tx) =
     , txScripts = getScripts tx
     , txGuards = [] -- no transaction guards before Dijkstra
     , txRequiredGuards = [] -- no transaction guards before Dijkstra
+    , txAccountBalanceIntervals = [] -- no account balance intervals before Dijkstra
     , txExtraKeyWitnesses = []
     , txVotingProcedure = []
     , txProposalProcedure = []

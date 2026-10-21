@@ -108,6 +108,9 @@ newtype TxGuardId = TxGuardId {getTxGuardId :: Int64}
 newtype TxRequiredGuardId = TxRequiredGuardId {getTxRequiredGuardId :: Int64}
   deriving (Eq, Show, Ord)
 
+newtype TxAccountBalanceIntervalId = TxAccountBalanceIntervalId {getTxAccountBalanceIntervalId :: Int64}
+  deriving (Eq, Show, Ord)
+
 newtype ExtraMigrationsId = ExtraMigrationsId {getExtraMigrationsId :: Int64}
   deriving (Eq, Show, Ord)
 
