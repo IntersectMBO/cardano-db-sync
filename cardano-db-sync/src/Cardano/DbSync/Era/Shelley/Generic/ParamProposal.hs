@@ -30,14 +30,28 @@ import Cardano.Ledger.Dijkstra.PParams (
   ppuMaxEndorserBlockExUnitsL,
   ppuMaxEndorserBlockReferencesSizeL,
   ppuMaxEndorserBlockTxsSizeL,
+  ppuMaxPledgeLeverageL,
+  ppuMaxRefScriptSizePerBlockL,
   ppuMaxRefScriptSizePerEndorserBlockL,
+  ppuMaxRefScriptSizePerTxL,
+  ppuMinPoolMarginL,
+  ppuPerasBootstrapRoundL,
+  ppuPerasCertBoostL,
+  ppuPerasHealingFactorL,
+  ppuPerasMinCandidateBlockAgeL,
+  ppuPerasQuorumThresholdSafetyMarginL,
+  ppuPerasTargetCommitteeSizeL,
+  ppuRefInputsCostPerDatumByteL,
+  ppuRefInputsCostPerMultiAssetPolicyL,
+  ppuRefScriptCostMultiplierL,
+  ppuRefScriptCostStrideL,
  )
 import qualified Cardano.Ledger.Keys as Ledger
 import Cardano.Ledger.Plutus.ExUnits (unOrdExUnits)
 import Cardano.Ledger.Plutus.Language (Language)
 import qualified Cardano.Ledger.Shelley.PParams as Shelley
 import Cardano.Prelude
-import Cardano.Slotting.Slot (EpochNo (..))
+import Cardano.Slotting.Slot (EpochNo (..), unSlotInterval)
 import qualified Data.Map.Strict as Map
 import Lens.Micro ((^.))
 import Ouroboros.Consensus.Cardano.Block (AlonzoEra, BabbageEra, DijkstraEra)
@@ -95,6 +109,24 @@ data ParamProposal = ParamProposal
   , pppLeiosMaxEbExMem :: !(Maybe Word64)
   , pppLeiosMaxEbExSteps :: !(Maybe Word64)
   , pppLeiosMaxRefScriptSizePerEb :: !(Maybe Word32)
+  , -- New for Dijkstra (reference scripts, reference inputs, CIP-50 pool bounds).
+    pppMaxRefScriptSizePerBlock :: !(Maybe Word32)
+  , pppMaxRefScriptSizePerTx :: !(Maybe Word32)
+  , pppRefScriptCostStride :: !(Maybe Word32)
+  , pppRefScriptCostMultiplier :: !(Maybe Rational)
+  , -- 'Nothing' when the proposal leaves the cap alone, and also when it removes it.
+    pppMaxPledgeLeverage :: !(Maybe Rational)
+  , pppMinPoolMargin :: !(Maybe UnitInterval)
+  , pppRefInputsCostPerMultiAssetPolicy :: !(Maybe Coin)
+  , pppRefInputsCostPerDatumByte :: !(Maybe Coin)
+  , -- New for Dijkstra (Peras).
+    pppPerasMinCandidateBlockAge :: !(Maybe Word32)
+  , pppPerasHealingFactor :: !(Maybe Rational)
+  , pppPerasCertBoost :: !(Maybe Word16)
+  , pppPerasTargetCommitteeSize :: !(Maybe Word16)
+  , -- 'Nothing' when the proposal leaves the round alone, and also when it clears it.
+    pppPerasBootstrapRound :: !(Maybe Word32)
+  , pppPerasQuorumThresholdSafetyMargin :: !(Maybe UnitInterval)
   }
 
 convertParamProposal :: Witness era -> Shelley.Update era -> [ParamProposal]
@@ -122,9 +154,7 @@ babbageParamProposal epochNo (Shelley.ProposedPPUpdates umap) =
 
 -- -------------------------------------------------------------------------------------------------
 
--- Leios pparams are captured by 'convertDijkstraParamProposal'. The ref-script
--- Dijkstra pparams (hkdMaxRefScriptSizePerBlockL, hkdMaxRefScriptSizePerTxL,
--- hkdRefScriptCostStrideL, hkdRefScriptCostMultiplierL) are still dropped.
+-- The Dijkstra-only pparams are captured by 'convertDijkstraParamProposal'.
 convertConwayParamProposal :: ConwayEraPParams era => PParamsUpdate era -> ParamProposal
 convertConwayParamProposal pmap =
   ParamProposal
@@ -178,6 +208,20 @@ convertConwayParamProposal pmap =
     , pppLeiosMaxEbExMem = Nothing
     , pppLeiosMaxEbExSteps = Nothing
     , pppLeiosMaxRefScriptSizePerEb = Nothing
+    , pppMaxRefScriptSizePerBlock = Nothing
+    , pppMaxRefScriptSizePerTx = Nothing
+    , pppRefScriptCostStride = Nothing
+    , pppRefScriptCostMultiplier = Nothing
+    , pppMaxPledgeLeverage = Nothing
+    , pppMinPoolMargin = Nothing
+    , pppRefInputsCostPerMultiAssetPolicy = Nothing
+    , pppRefInputsCostPerDatumByte = Nothing
+    , pppPerasMinCandidateBlockAge = Nothing
+    , pppPerasHealingFactor = Nothing
+    , pppPerasCertBoost = Nothing
+    , pppPerasTargetCommitteeSize = Nothing
+    , pppPerasBootstrapRound = Nothing
+    , pppPerasQuorumThresholdSafetyMargin = Nothing
     }
 
 -- | Dijkstra reuses the Conway converter and overlays the Leios pparams.
@@ -194,6 +238,27 @@ convertDijkstraParamProposal pmap =
     , pppLeiosMaxEbExMem = fromIntegral . Alonzo.exUnitsMem . unOrdExUnits <$> strictMaybeToMaybe (pmap ^. ppuMaxEndorserBlockExUnitsL)
     , pppLeiosMaxEbExSteps = fromIntegral . Alonzo.exUnitsSteps . unOrdExUnits <$> strictMaybeToMaybe (pmap ^. ppuMaxEndorserBlockExUnitsL)
     , pppLeiosMaxRefScriptSizePerEb = strictMaybeToMaybe (pmap ^. ppuMaxRefScriptSizePerEndorserBlockL)
+    , -- Reference scripts, reference inputs and the CIP-50 pool bounds.
+      pppMaxRefScriptSizePerBlock = strictMaybeToMaybe (pmap ^. ppuMaxRefScriptSizePerBlockL)
+    , pppMaxRefScriptSizePerTx = strictMaybeToMaybe (pmap ^. ppuMaxRefScriptSizePerTxL)
+    , pppRefScriptCostStride = Ledger.unNonZero <$> strictMaybeToMaybe (pmap ^. ppuRefScriptCostStrideL)
+    , pppRefScriptCostMultiplier = Ledger.unboundRational <$> strictMaybeToMaybe (pmap ^. ppuRefScriptCostMultiplierL)
+    , -- Doubly optional in the ledger: the proposal may leave the cap alone, or set
+      -- it to "no cap". Both arrive here as 'Nothing'.
+      pppMaxPledgeLeverage =
+        Ledger.unboundRational
+          <$> (strictMaybeToMaybe (pmap ^. ppuMaxPledgeLeverageL) >>= strictMaybeToMaybe . unMaxPledgeLeverage)
+    , pppMinPoolMargin = strictMaybeToMaybe (pmap ^. ppuMinPoolMarginL)
+    , pppRefInputsCostPerMultiAssetPolicy = strictMaybeToMaybe (pmap ^. ppuRefInputsCostPerMultiAssetPolicyL)
+    , pppRefInputsCostPerDatumByte = fromCompact . unCoinPerByte <$> strictMaybeToMaybe (pmap ^. ppuRefInputsCostPerDatumByteL)
+    , -- Peras.
+      pppPerasMinCandidateBlockAge = unSlotInterval <$> strictMaybeToMaybe (pmap ^. ppuPerasMinCandidateBlockAgeL)
+    , pppPerasHealingFactor = Ledger.unboundRational <$> strictMaybeToMaybe (pmap ^. ppuPerasHealingFactorL)
+    , pppPerasCertBoost = strictMaybeToMaybe (pmap ^. ppuPerasCertBoostL)
+    , pppPerasTargetCommitteeSize = strictMaybeToMaybe (pmap ^. ppuPerasTargetCommitteeSizeL)
+    , -- Doubly optional, as 'pppMaxPledgeLeverage' above.
+      pppPerasBootstrapRound = strictMaybeToMaybe (pmap ^. ppuPerasBootstrapRoundL) >>= strictMaybeToMaybe
+    , pppPerasQuorumThresholdSafetyMargin = strictMaybeToMaybe (pmap ^. ppuPerasQuorumThresholdSafetyMarginL)
     }
 
 convertBabbageParamProposal :: EpochNo -> (Ledger.KeyHash genesis, PParamsUpdate BabbageEra) -> ParamProposal
@@ -248,6 +313,20 @@ convertBabbageParamProposal epochNo (key, pmap) =
     , pppLeiosMaxEbExMem = Nothing
     , pppLeiosMaxEbExSteps = Nothing
     , pppLeiosMaxRefScriptSizePerEb = Nothing
+    , pppMaxRefScriptSizePerBlock = Nothing
+    , pppMaxRefScriptSizePerTx = Nothing
+    , pppRefScriptCostStride = Nothing
+    , pppRefScriptCostMultiplier = Nothing
+    , pppMaxPledgeLeverage = Nothing
+    , pppMinPoolMargin = Nothing
+    , pppRefInputsCostPerMultiAssetPolicy = Nothing
+    , pppRefInputsCostPerDatumByte = Nothing
+    , pppPerasMinCandidateBlockAge = Nothing
+    , pppPerasHealingFactor = Nothing
+    , pppPerasCertBoost = Nothing
+    , pppPerasTargetCommitteeSize = Nothing
+    , pppPerasBootstrapRound = Nothing
+    , pppPerasQuorumThresholdSafetyMargin = Nothing
     }
 
 convertAlonzoParamProposal :: EpochNo -> (Ledger.KeyHash genesis, PParamsUpdate AlonzoEra) -> ParamProposal
@@ -303,6 +382,20 @@ convertAlonzoParamProposal epochNo (key, pmap) =
     , pppLeiosMaxEbExMem = Nothing
     , pppLeiosMaxEbExSteps = Nothing
     , pppLeiosMaxRefScriptSizePerEb = Nothing
+    , pppMaxRefScriptSizePerBlock = Nothing
+    , pppMaxRefScriptSizePerTx = Nothing
+    , pppRefScriptCostStride = Nothing
+    , pppRefScriptCostMultiplier = Nothing
+    , pppMaxPledgeLeverage = Nothing
+    , pppMinPoolMargin = Nothing
+    , pppRefInputsCostPerMultiAssetPolicy = Nothing
+    , pppRefInputsCostPerDatumByte = Nothing
+    , pppPerasMinCandidateBlockAge = Nothing
+    , pppPerasHealingFactor = Nothing
+    , pppPerasCertBoost = Nothing
+    , pppPerasTargetCommitteeSize = Nothing
+    , pppPerasBootstrapRound = Nothing
+    , pppPerasQuorumThresholdSafetyMargin = Nothing
     }
 
 -- | This works fine from Shelley to Mary. Not for Alonzo since 'ppuMinUTxOValueL' was removed
@@ -359,4 +452,18 @@ convertShelleyParamProposal epochNo (key, pmap) =
     , pppLeiosMaxEbExMem = Nothing
     , pppLeiosMaxEbExSteps = Nothing
     , pppLeiosMaxRefScriptSizePerEb = Nothing
+    , pppMaxRefScriptSizePerBlock = Nothing
+    , pppMaxRefScriptSizePerTx = Nothing
+    , pppRefScriptCostStride = Nothing
+    , pppRefScriptCostMultiplier = Nothing
+    , pppMaxPledgeLeverage = Nothing
+    , pppMinPoolMargin = Nothing
+    , pppRefInputsCostPerMultiAssetPolicy = Nothing
+    , pppRefInputsCostPerDatumByte = Nothing
+    , pppPerasMinCandidateBlockAge = Nothing
+    , pppPerasHealingFactor = Nothing
+    , pppPerasCertBoost = Nothing
+    , pppPerasTargetCommitteeSize = Nothing
+    , pppPerasBootstrapRound = Nothing
+    , pppPerasQuorumThresholdSafetyMargin = Nothing
     }

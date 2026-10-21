@@ -304,6 +304,22 @@ insertParamProposal syncEnv blkId txId pp = do
       , DB.paramProposalLeiosMaxEbExMem = DbWord64 <$> pppLeiosMaxEbExMem pp
       , DB.paramProposalLeiosMaxEbExSteps = DbWord64 <$> pppLeiosMaxEbExSteps pp
       , DB.paramProposalLeiosMaxRefScriptSizePerEb = DbWord64 . fromIntegral <$> pppLeiosMaxRefScriptSizePerEb pp
+      , -- The remaining Dijkstra pparams (reference scripts/inputs, CIP-50, Peras)
+        DB.paramProposalMaxRefScriptSizePerBlock = DbWord64 . fromIntegral <$> pppMaxRefScriptSizePerBlock pp
+      , DB.paramProposalMaxRefScriptSizePerTx = DbWord64 . fromIntegral <$> pppMaxRefScriptSizePerTx pp
+      , DB.paramProposalRefScriptCostStride = DbWord64 . fromIntegral <$> pppRefScriptCostStride pp
+      , DB.paramProposalRefScriptCostMultiplier = fromRational <$> pppRefScriptCostMultiplier pp
+      , DB.paramProposalMaxPledgeLeverage = fromRational <$> pppMaxPledgeLeverage pp
+      , DB.paramProposalMinPoolMargin = toDouble <$> pppMinPoolMargin pp
+      , DB.paramProposalRefInputsCostPerMultiAssetPolicy = Generic.coinToDbLovelace <$> pppRefInputsCostPerMultiAssetPolicy pp
+      , DB.paramProposalRefInputsCostPerDatumByte = Generic.coinToDbLovelace <$> pppRefInputsCostPerDatumByte pp
+      , -- Peras
+        DB.paramProposalPerasMinCandidateBlockAge = DbWord64 . fromIntegral <$> pppPerasMinCandidateBlockAge pp
+      , DB.paramProposalPerasHealingFactor = fromRational <$> pppPerasHealingFactor pp
+      , DB.paramProposalPerasCertBoost = DbWord64 . fromIntegral <$> pppPerasCertBoost pp
+      , DB.paramProposalPerasTargetCommitteeSize = DbWord64 . fromIntegral <$> pppPerasTargetCommitteeSize pp
+      , DB.paramProposalPerasBootstrapRound = DbWord64 . fromIntegral <$> pppPerasBootstrapRound pp
+      , DB.paramProposalPerasQuorumThresholdSafetyMargin = toDouble <$> pppPerasQuorumThresholdSafetyMargin pp
       }
 
 insertConstitution ::

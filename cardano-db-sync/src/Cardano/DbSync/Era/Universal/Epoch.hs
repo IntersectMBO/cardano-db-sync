@@ -184,6 +184,22 @@ insertEpochParam syncEnv blkId (EpochNo epoch) params nonce = do
       , DB.epochParamLeiosMaxEbExMem = DB.DbWord64 <$> Generic.ppLeiosMaxEbExMem params
       , DB.epochParamLeiosMaxEbExSteps = DB.DbWord64 <$> Generic.ppLeiosMaxEbExSteps params
       , DB.epochParamLeiosMaxRefScriptSizePerEb = DB.DbWord64 . fromIntegral <$> Generic.ppLeiosMaxRefScriptSizePerEb params
+      , -- The remaining Dijkstra pparams (reference scripts/inputs, CIP-50, Peras)
+        DB.epochParamMaxRefScriptSizePerBlock = DB.DbWord64 . fromIntegral <$> Generic.ppMaxRefScriptSizePerBlock params
+      , DB.epochParamMaxRefScriptSizePerTx = DB.DbWord64 . fromIntegral <$> Generic.ppMaxRefScriptSizePerTx params
+      , DB.epochParamRefScriptCostStride = DB.DbWord64 . fromIntegral <$> Generic.ppRefScriptCostStride params
+      , DB.epochParamRefScriptCostMultiplier = fromRational <$> Generic.ppRefScriptCostMultiplier params
+      , DB.epochParamMaxPledgeLeverage = fromRational <$> Generic.ppMaxPledgeLeverage params
+      , DB.epochParamMinPoolMargin = toDouble <$> Generic.ppMinPoolMargin params
+      , DB.epochParamRefInputsCostPerMultiAssetPolicy = Generic.coinToDbLovelace <$> Generic.ppRefInputsCostPerMultiAssetPolicy params
+      , DB.epochParamRefInputsCostPerDatumByte = Generic.coinToDbLovelace <$> Generic.ppRefInputsCostPerDatumByte params
+      , -- Peras
+        DB.epochParamPerasMinCandidateBlockAge = DB.DbWord64 . fromIntegral <$> Generic.ppPerasMinCandidateBlockAge params
+      , DB.epochParamPerasHealingFactor = fromRational <$> Generic.ppPerasHealingFactor params
+      , DB.epochParamPerasCertBoost = DB.DbWord64 . fromIntegral <$> Generic.ppPerasCertBoost params
+      , DB.epochParamPerasTargetCommitteeSize = DB.DbWord64 . fromIntegral <$> Generic.ppPerasTargetCommitteeSize params
+      , DB.epochParamPerasBootstrapRound = DB.DbWord64 . fromIntegral <$> Generic.ppPerasBootstrapRound params
+      , DB.epochParamPerasQuorumThresholdSafetyMargin = toDouble <$> Generic.ppPerasQuorumThresholdSafetyMargin params
       , DB.epochParamBlockId = blkId
       }
 
