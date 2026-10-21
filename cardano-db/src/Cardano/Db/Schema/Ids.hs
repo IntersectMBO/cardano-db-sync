@@ -99,6 +99,9 @@ newtype WithdrawalId = WithdrawalId {getWithdrawalId :: Int64}
 newtype DirectDepositId = DirectDepositId {getDirectDepositId :: Int64}
   deriving (Eq, Show, Ord)
 
+newtype LeiosCertId = LeiosCertId {getLeiosCertId :: Int64}
+  deriving (Eq, Show, Ord)
+
 newtype ExtraMigrationsId = ExtraMigrationsId {getExtraMigrationsId :: Int64}
   deriving (Eq, Show, Ord)
 

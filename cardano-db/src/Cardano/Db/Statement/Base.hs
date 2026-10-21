@@ -1461,6 +1461,15 @@ insertDirectDepositStmt =
 insertDirectDeposit :: HasCallStack => SCB.DirectDeposit -> DbM Id.DirectDepositId
 insertDirectDeposit directDeposit = runSession mkDbCallStack $ HsqlSes.statement directDeposit insertDirectDepositStmt
 
+insertLeiosCertStmt :: HsqlStmt.Statement SCB.LeiosCert Id.LeiosCertId
+insertLeiosCertStmt =
+  insert
+    SCB.leiosCertEncoder
+    (WithResult $ HsqlD.singleRow $ Id.idDecoder Id.LeiosCertId)
+
+insertLeiosCert :: HasCallStack => SCB.LeiosCert -> DbM Id.LeiosCertId
+insertLeiosCert leiosCert = runSession mkDbCallStack $ HsqlSes.statement leiosCert insertLeiosCertStmt
+
 --------------------------------------------------------------------------------
 -- Statement for querying withdrawals with non-null redeemer_id
 queryWithdrawalScriptStmt :: HsqlStmt.Statement () [SCB.Withdrawal]

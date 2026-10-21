@@ -261,6 +261,20 @@ The treasury and rewards fields will be correct for the whole epoch, but all oth
 | `fees` | lovelace | The amount (in Lovelace) in the fee pot. |
 | `block_id` | integer (64) | The Block table index of the block for which this snapshot was taken. |
 
+### `leios_cert`
+
+The Leios certificate carried by a Dijkstra block body. A block that carries one is a certifying block, which is the same fact that `block.has_leios_cert` records as a flag; this table holds the certificate itself. One row per certifying block, and empty on every network that has not forked to Dijkstra. New in 13.7-Dijkstra (experimental).
+
+* Primary Id: `id`
+
+| Column name | Type | Description |
+|-|-|-|
+| `id` | integer (64) |  |
+| `block_id` | integer (64) | The Block table index of the block whose body carries this certificate. New in 13.7-Dijkstra (experimental). |
+| `signer_count` | word31type | How many committee seats contributed to the certificate, ie the population count of `signers`. New in 13.7-Dijkstra (experimental). |
+| `signers` | bytea | Which committee seats signed, as a bitfield of `ceil(leios_committee_size / 8)` bytes, MSB-first, with bit `i` set iff seat `i` signed. New in 13.7-Dijkstra (experimental). |
+| `signature` | bytea | The aggregate BLS signature over the certified endorser block. New in 13.7-Dijkstra (experimental). |
+
 ### `pool_metadata_ref`
 
 An on-chain reference to off-chain pool metadata.
