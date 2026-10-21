@@ -16,7 +16,7 @@ import Cardano.DbSync.Era.Shelley.Generic.Tx.Allegra (getInterval)
 import Cardano.DbSync.Era.Shelley.Generic.Tx.Alonzo (extraKeyWits, getPlutusSizes, mkCollTxIn, mkTxData, resolveRedeemers, rmCerts, rmInps, rmWdrl, txDataWitness)
 import Cardano.DbSync.Era.Shelley.Generic.Tx.Shelley
 import Cardano.DbSync.Era.Shelley.Generic.Tx.Types
-import Cardano.DbSync.Era.Shelley.Generic.Util (unScriptHash)
+import Cardano.DbSync.Era.Shelley.Generic.Util (hasCredScript, unCredentialHash, unScriptHash)
 import Cardano.Ledger.Address (DirectDeposits (..))
 import qualified Cardano.Ledger.Alonzo.Scripts as Alonzo
 import qualified Cardano.Ledger.Alonzo.Tx as Alonzo
@@ -26,7 +26,9 @@ import Cardano.Ledger.Babbage.TxBody (BabbageTxOut)
 import Cardano.Ledger.BaseTypes
 import Cardano.Ledger.Conway.Governance
 import qualified Cardano.Ledger.Core as Core
+import qualified Cardano.Ledger.Credential as Ledger
 import Cardano.Ledger.Dijkstra.TxBody
+import qualified Cardano.Ledger.Keys as Ledger
 import Cardano.Ledger.Mary.Value (MaryValue (..), MultiAsset (..))
 import qualified Cardano.Ledger.Plutus.Data as Alonzo
 import Cardano.Ledger.TxIn
@@ -77,6 +79,8 @@ fromDijkstraTx ioExtraPlutus mprices (blkIndex, tx) =
     , txData = txDataWitness tx
     , txScriptSizes = getPlutusSizes tx
     , txScripts = getDijkstraScripts tx
+    , txGuards = mkGuards $ dtbGuards txBody
+    , txRequiredGuards = mkRequiredGuards $ dtbRequiredTopLevelGuards txBody
     , txExtraKeyWitnesses = extraKeyWits txBody
     , txVotingProcedure = Map.toList $ fmap (Map.toList . fmap VotingD) (unVotingProcedures $ dtbVotingProcedures txBody)
     , txProposalProcedure = zipWith mkProposalIndex [0 ..] $ map ProposalD $ toList $ dtbProposalProcedures txBody
@@ -91,12 +95,11 @@ fromDijkstraTx ioExtraPlutus mprices (blkIndex, tx) =
     txBody = tx ^. Core.bodyTxL
 
     -- TODO(Dijkstra): the following new tx-body fields are not yet captured. They are
-    -- deferred (each needs its own schema) rather than silently dropped without a note:
-    --   * guards / requiredTopLevelGuards (OSet (Credential Guard) / Map (Credential Guard)
-    --     (StrictMaybe Data)) — script-gated credentials; only indexes script usage.
+    -- deferred rather than silently dropped without a note:
     --   * accountBalanceIntervals / startingAccountBalanceIntervals — pure validation
     --     assertions the ledger already enforced; low indexing value, likely skip.
-    -- directDeposits are captured, on both the top-level tx and sub-transactions.
+    -- directDeposits and the two guard sets are captured, on both the top-level tx and
+    -- sub-transactions.
     -- Leios protocol parameters are captured on both epoch_param and param_proposal
     -- (see ProtoParams.hs and ParamProposal.hs).
 
@@ -135,8 +138,10 @@ fromDijkstraTx ioExtraPlutus mprices (blkIndex, tx) =
 -- body and witnesses, but no collateral and no phase-2 validity flag of its own (the
 -- enclosing top-level tx governs validity), and it cannot itself carry sub-transactions.
 -- It inherits the top-level tx's block index; the parent link is set at insertion time.
--- It does have its own certificates, withdrawals, votes, proposals, treasury donation
--- and direct deposits, all of which are captured.
+-- It does have its own certificates, withdrawals, votes, proposals, treasury donation,
+-- direct deposits and guard sets, all of which are captured. The guards it requires must
+-- also appear in the top-level tx's supplied guards, which the ledger's UTXOW rule
+-- enforces across the whole batch.
 fromDijkstraSubTx :: Bool -> Maybe Alonzo.Prices -> Word64 -> Core.Tx Core.SubTx DijkstraEra -> Tx
 fromDijkstraSubTx ioExtraPlutus mprices blkIndex tx =
   Tx
@@ -165,6 +170,8 @@ fromDijkstraSubTx ioExtraPlutus mprices blkIndex tx =
     , txData = txDataWitness tx
     , txScriptSizes = getPlutusSizes tx
     , txScripts = getDijkstraScripts tx
+    , txGuards = mkGuards $ dstbGuards txBody
+    , txRequiredGuards = mkRequiredGuards $ dstbRequiredTopLevelGuards txBody
     , txExtraKeyWitnesses = extraKeyWits txBody
     , -- A sub-transaction body carries its own governance: votes, proposals and a
       -- treasury donation of its own. A proposal made in a sub-tx is identified by that
@@ -190,6 +197,36 @@ fromDijkstraSubTx ioExtraPlutus mprices blkIndex tx =
 
     mkProposalIndex :: Word16 -> a -> (GovActionId, a)
     mkProposalIndex gix a = (GovActionId txId (GovActionIx gix), a)
+
+-- | The guard credentials a tx body supplies, numbered by their position in the body's
+-- ordered guard set. That position is the index the body's 'guard' redeemers point at.
+-- Carried by both top-level and sub-transaction bodies.
+mkGuards :: Foldable f => f (Ledger.Credential Ledger.Guard) -> [TxGuard]
+mkGuards = zipWith mkGuard [0 ..] . toList
+  where
+    mkGuard idx cred =
+      TxGuard
+        { txgIndex = idx
+        , txgCredential = unCredentialHash cred
+        , txgHasScript = hasCredScript cred
+        }
+
+-- | The guard credentials a tx body requires of the enclosing top-level tx, with the
+-- datum supplied for each. Carried by both top-level and sub-transaction bodies; for a
+-- top-level body it is a requirement on its own 'guards'.
+mkRequiredGuards ::
+  Map (Ledger.Credential Ledger.Guard) (StrictMaybe (Alonzo.Data DijkstraEra)) ->
+  [TxRequiredGuard]
+mkRequiredGuards = map mkRequiredGuard . Map.toList
+  where
+    mkRequiredGuard (cred, mDatum) =
+      TxRequiredGuard
+        { txrgCredential = unCredentialHash cred
+        , txrgHasScript = hasCredScript cred
+        , txrgDatum = mkDatum <$> strictMaybeToMaybe mDatum
+        }
+
+    mkDatum dt = mkTxData (Alonzo.hashData dt, dt)
 
 -- | A tx body's direct deposits: lovelace paid straight into an account, keyed by the
 -- account address. Carried by both top-level and sub-transaction bodies.

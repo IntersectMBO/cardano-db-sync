@@ -102,6 +102,12 @@ newtype DirectDepositId = DirectDepositId {getDirectDepositId :: Int64}
 newtype LeiosCertId = LeiosCertId {getLeiosCertId :: Int64}
   deriving (Eq, Show, Ord)
 
+newtype TxGuardId = TxGuardId {getTxGuardId :: Int64}
+  deriving (Eq, Show, Ord)
+
+newtype TxRequiredGuardId = TxRequiredGuardId {getTxRequiredGuardId :: Int64}
+  deriving (Eq, Show, Ord)
+
 newtype ExtraMigrationsId = ExtraMigrationsId {getExtraMigrationsId :: Int64}
   deriving (Eq, Show, Ord)
 

@@ -1461,6 +1461,24 @@ insertDirectDepositStmt =
 insertDirectDeposit :: HasCallStack => SCB.DirectDeposit -> DbM Id.DirectDepositId
 insertDirectDeposit directDeposit = runSession mkDbCallStack $ HsqlSes.statement directDeposit insertDirectDepositStmt
 
+insertTxGuardStmt :: HsqlStmt.Statement SCB.TxGuard Id.TxGuardId
+insertTxGuardStmt =
+  insert
+    SCB.txGuardEncoder
+    (WithResult $ HsqlD.singleRow $ Id.idDecoder Id.TxGuardId)
+
+insertTxGuard :: HasCallStack => SCB.TxGuard -> DbM Id.TxGuardId
+insertTxGuard txGuard = runSession mkDbCallStack $ HsqlSes.statement txGuard insertTxGuardStmt
+
+insertTxRequiredGuardStmt :: HsqlStmt.Statement SCB.TxRequiredGuard Id.TxRequiredGuardId
+insertTxRequiredGuardStmt =
+  insert
+    SCB.txRequiredGuardEncoder
+    (WithResult $ HsqlD.singleRow $ Id.idDecoder Id.TxRequiredGuardId)
+
+insertTxRequiredGuard :: HasCallStack => SCB.TxRequiredGuard -> DbM Id.TxRequiredGuardId
+insertTxRequiredGuard reqGuard = runSession mkDbCallStack $ HsqlSes.statement reqGuard insertTxRequiredGuardStmt
+
 insertLeiosCertStmt :: HsqlStmt.Statement SCB.LeiosCert Id.LeiosCertId
 insertLeiosCertStmt =
   insert
