@@ -308,6 +308,7 @@ An on-chain pool update.
 | `margin` | double | The margin (as a percentage) this pool charges. |
 | `fixed_cost` | lovelace | The fixed per epoch fee (in ADA) this pool charges. |
 | `deposit` | lovelace | The deposit payed for this pool update. Null for reregistrations. |
+| `bls_key` | bytea | The Leios BLS verification key this registration declares, if any. Dijkstra adds an optional BLS key to the pool registration certificate; the key is what seats the pool on the Leios voting committee. The proof of possession registered alongside it is validated by the ledger and not retained here. NULL for every registration that declares no key, which is all of them before Dijkstra. New in 13.7-Dijkstra (experimental). |
 | `registered_tx_id` | integer (64) | The Tx table index of the transaction in which provided this pool update. |
 
 ### `pool_owner`

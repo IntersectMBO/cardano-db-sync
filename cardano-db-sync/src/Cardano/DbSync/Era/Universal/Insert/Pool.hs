@@ -34,6 +34,7 @@ import Cardano.DbSync.Util
 import qualified Cardano.Ledger.Address as Ledger
 import Cardano.Ledger.BaseTypes
 import qualified Cardano.Ledger.BaseTypes as Ledger
+import Cardano.Ledger.Binary (rawEncodeFixedSized)
 import Cardano.Ledger.Core (PoolCert (..))
 import qualified Cardano.Ledger.Credential as Ledger
 import qualified Cardano.Ledger.Keys as Ledger
@@ -82,6 +83,12 @@ insertPoolRegister syncEnv isMember mdeposits network (EpochNo epoch) blkId txId
           , DB.poolUpdateFixedCost = Generic.coinToDbLovelace (PoolP.sppCost params)
           , DB.poolUpdateDeposit = deposit
           , DB.poolUpdateRegisteredTxId = txId
+          , -- The pool's Leios BLS key, when the registration declares one. Only the
+            -- verification key is kept: the proof of possession alongside it is a
+            -- one-time artefact the ledger has already checked, and the whole
+            -- certificate is recoverable from tx_cbor when that is enabled.
+            DB.poolUpdateBlsKey =
+              rawEncodeFixedSized . PoolP.blsPubKey <$> strictMaybeToMaybe (PoolP.sppBlsKey params)
           }
 
   mapM_ (insertPoolOwner syncEnv network poolUpdateId) $ toList (PoolP.sppOwners params)

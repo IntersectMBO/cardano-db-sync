@@ -110,6 +110,10 @@ data PoolUpdate = PoolUpdate
   , poolUpdateRegisteredTxId :: !Id.TxId -- noreference -- Slot number in which the pool was registered.
   , poolUpdateRewardAddrId :: !Id.StakeAddressId -- noreference
   , poolUpdateDeposit :: !(Maybe DbLovelace) -- sqltype=lovelace
+  , -- The Leios BLS verification key this registration declares, if any. New for
+    -- Dijkstra; NULL for every registration that does not declare one, which is all
+    -- of them before the Dijkstra era.
+    poolUpdateBlsKey :: !(Maybe ByteString)
   }
   deriving (Eq, Show, Generic)
 
@@ -130,6 +134,7 @@ poolUpdateEncoder =
     , poolUpdateRegisteredTxId >$< Id.idEncoder Id.getTxId
     , poolUpdateRewardAddrId >$< Id.idEncoder Id.getStakeAddressId
     , poolUpdateDeposit >$< E.param (E.nullable $ fromIntegral . unDbLovelace >$< E.int8)
+    , poolUpdateBlsKey >$< E.param (E.nullable E.bytea)
     ]
 
 -- |
