@@ -281,6 +281,7 @@ deleteTablesAfterTxId txOutVariantType mtxId minIdsW = do
               , prepareQueryDeleteAndLogTx @SCS.Delegation "tx_id" txId
               , prepareQueryDeleteAndLogTx @SCB.TxMetadata "tx_id" txId
               , prepareQueryDeleteAndLogTx @SCB.Withdrawal "tx_id" txId
+              , prepareQueryDeleteAndLogTx @SCB.DirectDeposit "tx_id" txId
               , prepareQueryDeleteAndLogTx @SCE.Treasury "tx_id" txId
               , prepareQueryDeleteAndLogTx @SCE.Reserve "tx_id" txId
               , prepareQueryDeleteAndLogTx @SCE.PotTransfer "tx_id" txId
@@ -308,6 +309,7 @@ deleteTablesAfterTxId txOutVariantType mtxId minIdsW = do
               , prepareQueryDeleteAndLogTx @SCS.Delegation "tx_id" txId
               , prepareQueryDeleteAndLogTx @SCB.TxMetadata "tx_id" txId
               , prepareQueryDeleteAndLogTx @SCB.Withdrawal "tx_id" txId
+              , prepareQueryDeleteAndLogTx @SCB.DirectDeposit "tx_id" txId
               , prepareQueryDeleteAndLogTx @SCE.Treasury "tx_id" txId
               , prepareQueryDeleteAndLogTx @SCE.Reserve "tx_id" txId
               , prepareQueryDeleteAndLogTx @SCE.PotTransfer "tx_id" txId

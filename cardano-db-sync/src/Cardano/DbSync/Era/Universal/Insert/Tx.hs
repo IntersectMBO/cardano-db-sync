@@ -46,6 +46,7 @@ import Cardano.DbSync.Era.Universal.Insert.GovAction (
 import Cardano.DbSync.Era.Universal.Insert.Grouped
 import Cardano.DbSync.Era.Universal.Insert.Other (
   insertDatum,
+  insertDirectDeposits,
   insertExtraKeyWitness,
   insertMultiAsset,
   insertRedeemer,
@@ -183,6 +184,9 @@ insertTx syncEnv isMember blkId epochNo slotNo applyResult blockIndex tx grouped
       when (ioShelley iopts) $
         mapM_ (insertWithdrawals syncEnv txId redeemers) $
           Generic.txWithdrawals tx
+      when (ioShelley iopts) $
+        mapM_ (insertDirectDeposits syncEnv txId) $
+          Generic.txDirectDeposits tx
       when (ioShelley iopts) $
         mapM_ (insertParamProposal syncEnv blkId txId) $
           Generic.txParamProposal tx

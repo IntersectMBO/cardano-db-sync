@@ -17,6 +17,7 @@ import Cardano.DbSync.Era.Shelley.Generic.Tx.Alonzo (extraKeyWits, getPlutusSize
 import Cardano.DbSync.Era.Shelley.Generic.Tx.Shelley
 import Cardano.DbSync.Era.Shelley.Generic.Tx.Types
 import Cardano.DbSync.Era.Shelley.Generic.Util (unScriptHash)
+import Cardano.Ledger.Address (DirectDeposits (..))
 import qualified Cardano.Ledger.Alonzo.Scripts as Alonzo
 import qualified Cardano.Ledger.Alonzo.Tx as Alonzo
 import Cardano.Ledger.Alonzo.TxAuxData (getAlonzoTxAuxDataScripts)
@@ -83,6 +84,7 @@ fromDijkstraTx ioExtraPlutus mprices (blkIndex, tx) =
     , txSubTransactions =
         map (fromDijkstraSubTx ioExtraPlutus mprices blkIndex) $
           toList (txBody ^. subTransactionsTxBodyL)
+    , txDirectDeposits = mkDirectDeposits $ dtbDirectDeposits txBody
     }
   where
     txBody :: Core.TxBody Core.TopTx DijkstraEra
@@ -90,13 +92,11 @@ fromDijkstraTx ioExtraPlutus mprices (blkIndex, tx) =
 
     -- TODO(Dijkstra): the following new tx-body fields are not yet captured. They are
     -- deferred (each needs its own schema) rather than silently dropped without a note:
-    --   * directDeposits (dtbDirectDeposits :: Map AccountAddress Coin) — a real value
-    --     movement; worth a small `direct_deposit(tx_id, addr_id, amount)` table. First
-    --     candidate to actually capture.
     --   * guards / requiredTopLevelGuards (OSet (Credential Guard) / Map (Credential Guard)
     --     (StrictMaybe Data)) — script-gated credentials; only indexes script usage.
     --   * accountBalanceIntervals / startingAccountBalanceIntervals — pure validation
     --     assertions the ledger already enforced; low indexing value, likely skip.
+    -- directDeposits are captured, on both the top-level tx and sub-transactions.
     -- Leios protocol parameters are captured on both epoch_param and param_proposal
     -- (see ProtoParams.hs and ParamProposal.hs).
 
@@ -135,8 +135,8 @@ fromDijkstraTx ioExtraPlutus mprices (blkIndex, tx) =
 -- body and witnesses, but no collateral and no phase-2 validity flag of its own (the
 -- enclosing top-level tx governs validity), and it cannot itself carry sub-transactions.
 -- It inherits the top-level tx's block index; the parent link is set at insertion time.
--- It does have its own certificates, withdrawals, votes, proposals and treasury donation,
--- all of which are captured.
+-- It does have its own certificates, withdrawals, votes, proposals, treasury donation
+-- and direct deposits, all of which are captured.
 fromDijkstraSubTx :: Bool -> Maybe Alonzo.Prices -> Word64 -> Core.Tx Core.SubTx DijkstraEra -> Tx
 fromDijkstraSubTx ioExtraPlutus mprices blkIndex tx =
   Tx
@@ -173,6 +173,7 @@ fromDijkstraSubTx ioExtraPlutus mprices blkIndex tx =
     , txProposalProcedure = zipWith mkProposalIndex [0 ..] $ map ProposalD $ toList $ dstbProposalProcedures txBody
     , txTreasuryDonation = dstbTreasuryDonation txBody
     , txSubTransactions = [] -- a sub-transaction cannot nest further
+    , txDirectDeposits = mkDirectDeposits $ dstbDirectDeposits txBody
     }
   where
     txBody :: Core.TxBody Core.SubTx DijkstraEra
@@ -189,6 +190,14 @@ fromDijkstraSubTx ioExtraPlutus mprices blkIndex tx =
 
     mkProposalIndex :: Word16 -> a -> (GovActionId, a)
     mkProposalIndex gix a = (GovActionId txId (GovActionIx gix), a)
+
+-- | A tx body's direct deposits: lovelace paid straight into an account, keyed by the
+-- account address. Carried by both top-level and sub-transaction bodies.
+mkDirectDeposits :: DirectDeposits -> [TxDirectDeposit]
+mkDirectDeposits =
+  map (uncurry TxDirectDeposit)
+    . Map.toList
+    . unDirectDeposits
 
 -- | Dijkstra-specific TxOut conversion. DijkstraNativeScript is not Timelock,
 -- so we can't reuse Babbage.fromTxOut which requires NativeScript era ~ Timelock era.
