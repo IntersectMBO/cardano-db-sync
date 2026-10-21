@@ -135,6 +135,8 @@ fromDijkstraTx ioExtraPlutus mprices (blkIndex, tx) =
 -- body and witnesses, but no collateral and no phase-2 validity flag of its own (the
 -- enclosing top-level tx governs validity), and it cannot itself carry sub-transactions.
 -- It inherits the top-level tx's block index; the parent link is set at insertion time.
+-- It does have its own certificates, withdrawals, votes, proposals and treasury donation,
+-- all of which are captured.
 fromDijkstraSubTx :: Bool -> Maybe Alonzo.Prices -> Word64 -> Core.Tx Core.SubTx DijkstraEra -> Tx
 fromDijkstraSubTx ioExtraPlutus mprices blkIndex tx =
   Tx
@@ -164,21 +166,29 @@ fromDijkstraSubTx ioExtraPlutus mprices blkIndex tx =
     , txScriptSizes = getPlutusSizes tx
     , txScripts = getDijkstraScripts tx
     , txExtraKeyWitnesses = extraKeyWits txBody
-    , -- Governance (voting/proposals) is only at the top level in Dijkstra.
-      txVotingProcedure = []
-    , txProposalProcedure = []
-    , txTreasuryDonation = mempty -- treasury donations are a top-level concern
-    , txSubTransactions = []
+    , -- A sub-transaction body carries its own governance: votes, proposals and a
+      -- treasury donation of its own. A proposal made in a sub-tx is identified by that
+      -- sub-tx's own TxId, which is what 'mkProposalIndex' below uses.
+      txVotingProcedure = Map.toList $ fmap (Map.toList . fmap VotingD) (unVotingProcedures $ dstbVotingProcedures txBody)
+    , txProposalProcedure = zipWith mkProposalIndex [0 ..] $ map ProposalD $ toList $ dstbProposalProcedures txBody
+    , txTreasuryDonation = dstbTreasuryDonation txBody
+    , txSubTransactions = [] -- a sub-transaction cannot nest further
     }
   where
     txBody :: Core.TxBody Core.SubTx DijkstraEra
     txBody = tx ^. Core.bodyTxL
+
+    txId :: TxId
+    txId = mkTxId tx
 
     outputs :: [TxOut]
     outputs = zipWith fromDijkstraTxOut [0 ..] $ toList (txBody ^. Core.outputsTxBodyL)
 
     (finalMaps, redeemers) = resolveRedeemers ioExtraPlutus mprices tx DCert
     (invalidBef, invalidAfter) = getInterval txBody
+
+    mkProposalIndex :: Word16 -> a -> (GovActionId, a)
+    mkProposalIndex gix a = (GovActionId txId (GovActionIx gix), a)
 
 -- | Dijkstra-specific TxOut conversion. DijkstraNativeScript is not Timelock,
 -- so we can't reuse Babbage.fromTxOut which requires NativeScript era ~ Timelock era.
