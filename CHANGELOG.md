@@ -1,5 +1,7 @@
 # Revision history for cardano-db-sync
 
+## Unreleased
+- Experimental Dijkstra era support: sub-transactions, direct deposits, transaction guards, account balance assertions, Leios certificates, pool BLS keys, the Dijkstra and Leios protocol parameters, and Plutus V4. The schema it adds is provisional and may be renamed, re-typed or dropped without the deprecation period the rest of the schema gets; the affected columns are marked in [doc/schema.md](doc/schema.md).
 ## 13.9.0.0
 - Pin dependencies to node 11.2.3: `ouroboros-consensus` 5.4.0.1, `cardano-api` 11.12.0.0, `cardano-ledger-dijkstra` 0.5.0.0 and `cardano-protocol` 0.2.0.2. The last of these restores the pre-protocol-version-12 decoder for the Praos block header, which does not enforce the header's list length.
 - Store pool relay IPs without the quotes that `Show` on the node 11.2 ledger's address wrapper adds; a startup migration strips the quotes 13.8.0.0 wrote [#2182](https://github.com/IntersectMBO/cardano-db-sync/issues/2182).
