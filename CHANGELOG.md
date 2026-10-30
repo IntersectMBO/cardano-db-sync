@@ -1,5 +1,8 @@
 # Revision history for cardano-db-sync
 
+## Unreleased
+- Experimental Dijkstra era support: sub-transactions, direct deposits, transaction guards, account balance assertions, Leios certificates, pool BLS keys, the Dijkstra and Leios protocol parameters, and Plutus V4. The schema it adds is provisional and may be renamed, re-typed or dropped without the deprecation period the rest of the schema gets; the affected columns are marked in [doc/schema.md](doc/schema.md).
+
 ## 13.9.0.1
 - Fix db-sync stalling near the tip. `addConstraintsIfNotExist` takes `ACCESS EXCLUSIVE` locks on `epoch_stake` and `reward`, which the near-tip migrations then wait for from their own connection, while the block transaction waits for those migrations to return. The block transaction is now committed before they run [#2195](https://github.com/IntersectMBO/cardano-db-sync/issues/2195).
 - Fix a rollback deleting off-chain vote metadata it should keep. The child rows of `off_chain_vote_data` were removed from the lowest id belonging to a rolled-back anchor, while the parent row was removed by anchor, so a row whose id sat above that cut but whose anchor survived kept its parent and lost its authors, references and governance data. The anchor was then never queued for fetching again, because it still had an `off_chain_vote_data` row. Parent and children are now cut at the same id.
