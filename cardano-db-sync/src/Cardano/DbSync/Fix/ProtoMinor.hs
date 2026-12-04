@@ -21,6 +21,7 @@ import Cardano.DbSync.Api.Types (SyncEnv, envNetworkMagic, envOptions, envProtoM
 import qualified Cardano.DbSync.Era.Shelley.Generic.Block as Generic
 import Cardano.DbSync.Types (CardanoBlock, CardanoPoint)
 import qualified Cardano.Ledger.BaseTypes as Ledger
+import qualified Cardano.Ledger.Block as LedgerBlock
 import Cardano.Logging (Trace)
 import Cardano.Prelude
 import Cardano.Slotting.Slot (SlotNo (..), WithOrigin (..))
@@ -301,9 +302,14 @@ blockProtoMinor = \case
   BlockAlonzo blk -> tpraos blk
   BlockBabbage blk -> praos blk
   BlockConway blk -> praos blk
-  BlockDijkstra blk -> praos blk
+  BlockDijkstra blk -> leios blk
   where
     tpraos blk =
       Just (Generic.blockHash blk, Ledger.pvMinor (Generic.blockProtoVersionTPraos blk))
     praos blk =
       Just (Generic.blockHash blk, Ledger.pvMinor (Generic.blockProtoVersionPraos blk))
+    leios blk =
+      Just
+        ( Generic.blockHash blk
+        , LedgerBlock.bhviSelfReportedSoftwareTag (Generic.blockProtoVersionLeios blk)
+        )

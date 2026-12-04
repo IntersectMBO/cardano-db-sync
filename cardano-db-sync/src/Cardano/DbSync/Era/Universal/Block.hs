@@ -17,6 +17,7 @@ import Data.Either.Extra (eitherToMaybe)
 import Cardano.Db.Log (LogMessage, logDebug, logInfo)
 import Cardano.Ledger.BaseTypes
 import qualified Cardano.Ledger.BaseTypes as Ledger
+import qualified Cardano.Ledger.Block as LedgerBlock
 import Cardano.Ledger.Keys
 import Cardano.Logging (Trace)
 import Cardano.Prelude
@@ -87,8 +88,8 @@ insertBlockUniversal syncEnv shouldLog withinTwoMins withinHalfHour blk details 
           , DB.blockSize = Generic.blkSize blk
           , DB.blockTime = sdSlotTime details
           , DB.blockTxCount = fromIntegral $ length (Generic.blkTxs blk)
-          , DB.blockProtoMajor = getVersion $ Ledger.pvMajor (Generic.blkProto blk)
-          , DB.blockProtoMinor = fromIntegral $ Ledger.pvMinor (Generic.blkProto blk)
+          , DB.blockProtoMajor = protoMajor
+          , DB.blockProtoMinor = protoMinor
           , -- Shelley specific
             DB.blockVrfKey = Just $ Generic.blkVrfKey blk
           , DB.blockOpCert = Just $ Generic.blkOpCert blk
@@ -147,6 +148,16 @@ insertBlockUniversal syncEnv shouldLog withinTwoMins withinHalfHour blk details 
         insertOffChainPoolResults tracer (envOffChainPoolResultQueue syncEnv)
   where
     iopts = getInsertOptions syncEnv
+
+    -- From Dijkstra the header reports the highest major it could hard fork into and a
+    -- self-reported software tag, not a protocol version. Both are stored as they came.
+    (protoMajor, protoMinor) = case Generic.blkProto blk of
+      Generic.BlockProtoVer pv ->
+        (getVersion (Ledger.pvMajor pv), fromIntegral (Ledger.pvMinor pv))
+      Generic.BlockVersionInfo vi ->
+        ( fromIntegral (LedgerBlock.bhviHighestSupportedMajorVersion vi)
+        , fromIntegral (LedgerBlock.bhviSelfReportedSoftwareTag vi)
+        )
 
     logger :: Trace IO LogMessage -> Text -> IO ()
     logger

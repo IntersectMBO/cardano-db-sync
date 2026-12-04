@@ -23,6 +23,7 @@ import Cardano.Ledger.Alonzo.TxAuxData (getAlonzoTxAuxDataScripts)
 import Cardano.Ledger.Babbage.Core as Core hiding (Tx, TxOut)
 import Cardano.Ledger.Babbage.TxBody (BabbageTxOut)
 import Cardano.Ledger.BaseTypes
+import Cardano.Ledger.Binary.Encoding (serialize')
 import Cardano.Ledger.Conway.Governance
 import qualified Cardano.Ledger.Core as Core
 import Cardano.Ledger.Dijkstra.TxBody
@@ -41,7 +42,7 @@ fromDijkstraTx ioExtraPlutus mprices (blkIndex, tx) =
     { txHash = txHashId tx
     , txLedgerTxId = mkTxId tx
     , txBlockIndex = blkIndex
-    , txCBOR = getTxCBOR tx
+    , txCBOR = serialize' (Core.eraProtVerLow @DijkstraEra) tx
     , txSize = getTxSize tx
     , txValidContract = isValid2
     , txInputs =
