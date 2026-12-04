@@ -166,7 +166,7 @@ data EpochParam = EpochParam
   , epochParamRefScriptCostMultiplier :: !(Maybe Double)
   , epochParamMaxPledgeLeverage :: !(Maybe Double)
   , epochParamMinPoolMargin :: !(Maybe Double)
-  , epochParamRefInputsCostPerMultiAssetPolicy :: !(Maybe DbLovelace) -- sqltype=lovelace
+  , epochParamRefInputsCostPerMultiAssetByte :: !(Maybe DbLovelace) -- sqltype=lovelace
   , epochParamRefInputsCostPerDatumByte :: !(Maybe DbLovelace) -- sqltype=lovelace
   , epochParamPerasMinCandidateBlockAge :: !(Maybe DbWord64) -- sqltype=word64type
   , epochParamPerasHealingFactor :: !(Maybe Double)
@@ -260,7 +260,7 @@ epochParamDecoder =
     <*> D.column (D.nullable D.float8) -- epochParamRefScriptCostMultiplier
     <*> D.column (D.nullable D.float8) -- epochParamMaxPledgeLeverage
     <*> D.column (D.nullable D.float8) -- epochParamMinPoolMargin
-    <*> maybeDbLovelaceDecoder -- epochParamRefInputsCostPerMultiAssetPolicy
+    <*> maybeDbLovelaceDecoder -- epochParamRefInputsCostPerMultiAssetByte
     <*> maybeDbLovelaceDecoder -- epochParamRefInputsCostPerDatumByte
     <*> maybeDbWord64Decoder -- epochParamPerasMinCandidateBlockAge
     <*> D.column (D.nullable D.float8) -- epochParamPerasHealingFactor
@@ -342,7 +342,7 @@ epochParamEncoder =
     , epochParamRefScriptCostMultiplier >$< E.param (E.nullable E.float8)
     , epochParamMaxPledgeLeverage >$< E.param (E.nullable E.float8)
     , epochParamMinPoolMargin >$< E.param (E.nullable E.float8)
-    , epochParamRefInputsCostPerMultiAssetPolicy >$< maybeDbLovelaceEncoder
+    , epochParamRefInputsCostPerMultiAssetByte >$< maybeDbLovelaceEncoder
     , epochParamRefInputsCostPerDatumByte >$< maybeDbLovelaceEncoder
     , epochParamPerasMinCandidateBlockAge >$< maybeDbWord64Encoder
     , epochParamPerasHealingFactor >$< E.param (E.nullable E.float8)

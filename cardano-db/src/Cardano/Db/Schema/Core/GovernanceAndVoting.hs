@@ -476,7 +476,7 @@ data ParamProposal = ParamProposal
   , paramProposalRefScriptCostMultiplier :: !(Maybe Double)
   , paramProposalMaxPledgeLeverage :: !(Maybe Double)
   , paramProposalMinPoolMargin :: !(Maybe Double)
-  , paramProposalRefInputsCostPerMultiAssetPolicy :: !(Maybe DbLovelace) -- sqltype=lovelace
+  , paramProposalRefInputsCostPerMultiAssetByte :: !(Maybe DbLovelace) -- sqltype=lovelace
   , paramProposalRefInputsCostPerDatumByte :: !(Maybe DbLovelace) -- sqltype=lovelace
   , paramProposalPerasMinCandidateBlockAge :: !(Maybe DbWord64) -- sqltype=word64type
   , paramProposalPerasHealingFactor :: !(Maybe Double)
@@ -569,7 +569,7 @@ paramProposalDecoder =
     <*> D.column (D.nullable D.float8) -- paramProposalRefScriptCostMultiplier
     <*> D.column (D.nullable D.float8) -- paramProposalMaxPledgeLeverage
     <*> D.column (D.nullable D.float8) -- paramProposalMinPoolMargin
-    <*> maybeDbLovelaceDecoder -- paramProposalRefInputsCostPerMultiAssetPolicy
+    <*> maybeDbLovelaceDecoder -- paramProposalRefInputsCostPerMultiAssetByte
     <*> maybeDbLovelaceDecoder -- paramProposalRefInputsCostPerDatumByte
     <*> maybeDbWord64Decoder -- paramProposalPerasMinCandidateBlockAge
     <*> D.column (D.nullable D.float8) -- paramProposalPerasHealingFactor
@@ -654,7 +654,7 @@ paramProposalEncoder =
     , paramProposalRefScriptCostMultiplier >$< E.param (E.nullable E.float8)
     , paramProposalMaxPledgeLeverage >$< E.param (E.nullable E.float8)
     , paramProposalMinPoolMargin >$< E.param (E.nullable E.float8)
-    , paramProposalRefInputsCostPerMultiAssetPolicy >$< maybeDbLovelaceEncoder
+    , paramProposalRefInputsCostPerMultiAssetByte >$< maybeDbLovelaceEncoder
     , paramProposalRefInputsCostPerDatumByte >$< maybeDbLovelaceEncoder
     , paramProposalPerasMinCandidateBlockAge >$< maybeDbWord64Encoder
     , paramProposalPerasHealingFactor >$< E.param (E.nullable E.float8)

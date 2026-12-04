@@ -39,7 +39,7 @@ import Cardano.Ledger.Dijkstra.PParams (
   ppPerasQuorumThresholdSafetyMarginL,
   ppPerasTargetCommitteeSizeL,
   ppRefInputsCostPerDatumByteL,
-  ppRefInputsCostPerMultiAssetPolicyL,
+  ppRefInputsCostPerMultiAssetByteL,
   ppRefScriptCostMultiplierL,
   ppRefScriptCostStrideL,
  )
@@ -114,7 +114,7 @@ data ProtoParams = ProtoParams
   , -- 'Nothing' before Dijkstra, and also when Dijkstra sets no leverage cap at all.
     ppMaxPledgeLeverage :: !(Maybe Rational)
   , ppMinPoolMargin :: !(Maybe UnitInterval)
-  , ppRefInputsCostPerMultiAssetPolicy :: !(Maybe Coin)
+  , ppRefInputsCostPerMultiAssetByte :: !(Maybe Coin)
   , ppRefInputsCostPerDatumByte :: !(Maybe Coin)
   , -- New for Dijkstra (Peras).
     ppPerasMinCandidateBlockAge :: !(Maybe Word32)
@@ -227,7 +227,7 @@ fromDijkstraParams params =
     , ppRefScriptCostMultiplier = Just . Ledger.unboundRational $ params ^. ppRefScriptCostMultiplierL
     , ppMaxPledgeLeverage = Ledger.unboundRational <$> strictMaybeToMaybe (unMaxPledgeLeverage (params ^. ppMaxPledgeLeverageL))
     , ppMinPoolMargin = Just $ params ^. ppMinPoolMarginL
-    , ppRefInputsCostPerMultiAssetPolicy = Just $ params ^. ppRefInputsCostPerMultiAssetPolicyL
+    , ppRefInputsCostPerMultiAssetByte = Just . Ledger.fromCompact . unCoinPerByte $ params ^. ppRefInputsCostPerMultiAssetByteL
     , ppRefInputsCostPerDatumByte = Just . Ledger.fromCompact . unCoinPerByte $ params ^. ppRefInputsCostPerDatumByteL
     , -- Peras.
       ppPerasMinCandidateBlockAge = Just . unSlotInterval $ params ^. ppPerasMinCandidateBlockAgeL
@@ -294,7 +294,7 @@ fromConwayParams params =
     , ppRefScriptCostMultiplier = Nothing
     , ppMaxPledgeLeverage = Nothing
     , ppMinPoolMargin = Nothing
-    , ppRefInputsCostPerMultiAssetPolicy = Nothing
+    , ppRefInputsCostPerMultiAssetByte = Nothing
     , ppRefInputsCostPerDatumByte = Nothing
     , ppPerasMinCandidateBlockAge = Nothing
     , ppPerasHealingFactor = Nothing
@@ -360,7 +360,7 @@ fromBabbageParams params =
     , ppRefScriptCostMultiplier = Nothing
     , ppMaxPledgeLeverage = Nothing
     , ppMinPoolMargin = Nothing
-    , ppRefInputsCostPerMultiAssetPolicy = Nothing
+    , ppRefInputsCostPerMultiAssetByte = Nothing
     , ppRefInputsCostPerDatumByte = Nothing
     , ppPerasMinCandidateBlockAge = Nothing
     , ppPerasHealingFactor = Nothing
@@ -426,7 +426,7 @@ fromAlonzoParams params =
     , ppRefScriptCostMultiplier = Nothing
     , ppMaxPledgeLeverage = Nothing
     , ppMinPoolMargin = Nothing
-    , ppRefInputsCostPerMultiAssetPolicy = Nothing
+    , ppRefInputsCostPerMultiAssetByte = Nothing
     , ppRefInputsCostPerDatumByte = Nothing
     , ppPerasMinCandidateBlockAge = Nothing
     , ppPerasHealingFactor = Nothing
@@ -492,7 +492,7 @@ fromShelleyParams params =
     , ppRefScriptCostMultiplier = Nothing
     , ppMaxPledgeLeverage = Nothing
     , ppMinPoolMargin = Nothing
-    , ppRefInputsCostPerMultiAssetPolicy = Nothing
+    , ppRefInputsCostPerMultiAssetByte = Nothing
     , ppRefInputsCostPerDatumByte = Nothing
     , ppPerasMinCandidateBlockAge = Nothing
     , ppPerasHealingFactor = Nothing

@@ -191,7 +191,7 @@ insertEpochParam syncEnv blkId (EpochNo epoch) params nonce = do
       , DB.epochParamRefScriptCostMultiplier = fromRational <$> Generic.ppRefScriptCostMultiplier params
       , DB.epochParamMaxPledgeLeverage = fromRational <$> Generic.ppMaxPledgeLeverage params
       , DB.epochParamMinPoolMargin = toDouble <$> Generic.ppMinPoolMargin params
-      , DB.epochParamRefInputsCostPerMultiAssetPolicy = Generic.coinToDbLovelace <$> Generic.ppRefInputsCostPerMultiAssetPolicy params
+      , DB.epochParamRefInputsCostPerMultiAssetByte = Generic.coinToDbLovelace <$> Generic.ppRefInputsCostPerMultiAssetByte params
       , DB.epochParamRefInputsCostPerDatumByte = Generic.coinToDbLovelace <$> Generic.ppRefInputsCostPerDatumByte params
       , -- Peras
         DB.epochParamPerasMinCandidateBlockAge = DB.DbWord64 . fromIntegral <$> Generic.ppPerasMinCandidateBlockAge params

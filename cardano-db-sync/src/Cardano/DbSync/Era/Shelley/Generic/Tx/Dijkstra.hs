@@ -148,7 +148,7 @@ fromDijkstraSubTx ioExtraPlutus mprices blkIndex tx =
     { txHash = txHashId tx
     , txLedgerTxId = mkTxId tx
     , txBlockIndex = blkIndex
-    , txCBOR = getTxCBOR tx
+    , txCBOR = serialize' (Core.eraProtVerLow @DijkstraEra) tx
     , txSize = getTxSize tx
     , -- Only sub-transactions of a batch that passed phase 2 are inserted at all.
       txValidContract = True
