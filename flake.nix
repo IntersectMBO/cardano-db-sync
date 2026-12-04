@@ -21,7 +21,7 @@
       flake = false;
     };
     CHaP = {
-      url = "github:IntersectMBO/cardano-haskell-packages?ref=repo";
+      url = "github:intersectmbo/cardano-haskell-packages?ref=index-only";
       flake = false;
     };
   };
@@ -213,6 +213,10 @@
 
             # cardano-cli is needed when building the docker image
             cabalProjectLocal = ''
+              repository cardano-haskell-packages-local
+                url: file:${inputs.CHaP}
+                secure: True
+              active-repositories: hackage.haskell.org, cardano-haskell-packages-local
               extra-packages: cardano-cli
             '';
 

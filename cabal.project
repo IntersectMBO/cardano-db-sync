@@ -10,11 +10,9 @@ repository cardano-haskell-packages
     d4a35cd3121aa00d18544bb0ac01c3e1691d618f462c46129271bccf39f7e8ee
 
 index-state:
-  , hackage.haskell.org 2026-09-02T14:05:07Z
-  , cardano-haskell-packages 2026-10-09T14:30:01Z
-active-repositories:
-  , :rest
-  , cardano-haskell-packages:override
+  , hackage.haskell.org 2026-09-29T11:48:37Z
+  , cardano-haskell-packages 2026-12-01T19:19:30Z
+active-repositories: hackage.haskell.org, cardano-haskell-packages
 
 packages:
   cardano-db
@@ -77,51 +75,27 @@ package snap-server
 -- ---------------------------------------------------------
 
 constraints:
-  -- The old `text < 2.1.2` cap is dropped: w41 cardano-keys requires text >=2.1.3
-  -- and ghc910 boots text 2.1.3 (the node leaves text unconstrained).
   , hasql ==1.9.3
-  -- w41 cardano-base moved the crypto closure to crypton 1.1 (`ram`); the earlier
-  -- `crypton < 1.1` cap is gone, matching the node's w41 cabal.project.
-  -- haskell.nix patch does not work for crypton-x509-system 1.6.8 (mirrors the node).
   , any.crypton-x509-system < 1.6.8 || >= 1.7
-  -- cardano-rpc needs proto-lens 0.7.1.7+; haskell.nix would otherwise pin 0.7.1.5
   , any.proto-lens >= 0.7.1.7
-  -- transformers-compat-0.8 breaks monad-control (needs <0.8); pin below it
-  , transformers-compat < 0.8
-  -- some-1.1 breaks dependent-sum (needs <1.0.7); pin below it
-  , some < 1.0.7
-  -- w41's byron-spec-chain/byron-spec-ledger now require microlens >=0.5, so the
-  -- earlier `microlens < 0.5` cap is dropped (matches the node leaving it unconstrained).
+  , any.alfred-margaret < 2.1.1.0 || > 2.1.1.0
+  , any.grapesy >= 1.2.1
+
+package acts
+  flags: -finitary
 
 allow-newer:
-    , cardano-api:plutus-core
     , resource-registry:nothunks
     , ekg:network
-    -- w41's ouroboros-network is 1.3.0.0 but ekg-forward 1.3 caps it <1.3; relax the
-    -- upper bound (complements the existing allow-older for the lower bound).
-    , ekg-forward:ouroboros-network
-    -- cardano-api (leios w32 pin) still bounds cardano-crypto-class ^>=2.5, but the
-    -- cardano-base SRP ships 2.6; relax as the node's cabal.project does.
-    , cardano-crypto-class
-    -- cardano-keys/cardano-config predate the cardano-ledger master the leios
-    -- prototype is on (mirrors the node's w41 cabal.project).
-    , cardano-keys:cardano-ledger-core
-    , cardano-keys:cardano-ledger-shelley
-    , cardano-keys:cardano-protocol
-    , cardano-config:cardano-ledger-alonzo
-    , cardano-config:cardano-ledger-conway
-    , cardano-config:cardano-ledger-core
-    , cardano-config:cardano-ledger-dijkstra
-    , cardano-config:cardano-ledger-shelley
+    , cardano-keys:*
+    , kes-agent:cardano-crypto-class
+    , cardano-config:*
+    , cardano-api:*
+    , cardano-cli:*
+    , cardano-rpc:*
+    , cardano-node:*
 
-allow-older:
-    -- cuddle is now pinned to 1.8.1.0 via git (see the SRP above), so its bound no
-    -- longer needs relaxing; antigen still does.
-    , cardano-ledger-binary:antigen
-    , cardano-ledger-core:antigen
-    -- ekg-forward 1.3 requires ouroboros-network ^>=1.2 but the network SRP is
-    -- still 1.1.0.0; relax as the node's cabal.project does.
-    , ekg-forward:ouroboros-network
+allow-older: *:ouroboros-consensus
 
 if impl (ghc >= 9.12)
   allow-newer:
@@ -143,50 +117,43 @@ if impl (ghc >= 9.12)
 -- --------------------------- 8< --------------------------
 -- Please do not put any `source-repository-package` clause above this line.
 
--- Leios (w32) ouroboros-consensus (LeiosDemoOnlyTestNotify) needs the lookahead
--- typed-protocols API (SenderVariability, runLookaheadFixedSenderPeerWithDriver,
--- PeerLookaheadFixedSender, Sender), only on this pin — not on CHaP. Matches the node.
-source-repository-package
-  type: git
-  location: https://github.com/IntersectMBO/typed-protocols
-  tag: 9b4627221ae5d649f2303c6926a8dba3f9934658
-  --sha256: sha256-55skVYIR0WjXMwJEirLgF0HFHUpFLBppuV9gvTWqoOI=
-  subdir:
-    typed-protocols
-
--- Leios (w32+) pulls cardano-crypto-leios and a crypton-1.0-pinned cardano-crypto-class
--- from the cardano-base SRP (not yet on CHaP). Keep the subdir set the node pins.
-source-repository-package
-  type: git
-  location: https://github.com/IntersectMBO/cardano-base
-  tag: c1e1ed8d7ae39c111c73fc5f59ac37ce5933b83c
-  --sha256: sha256-UawlVBgCkU8H6o1k8BHj6pRkZjbHsdVEVIBW0ZFpWkc=
-  subdir:
-    cardano-binary
-    cardano-crypto-class
-    cardano-crypto-leios
-    cardano-crypto-praos
-
+-- Use the node and dependency revisions shipped in ouroboros-leios rc-2026w49.
 source-repository-package
   type: git
   location: https://github.com/IntersectMBO/cardano-node
-  tag: 2d6a2a66415cc1d58c18ed3ee83ce719713fc97d
-  --sha256: sha256-IJkmnmLgkJdDKIaloYVCKmodtHgEhjEmEt2Dzncoums=
+  tag: 2d43d1c55d653dcdea665f638d24bc5a5349391a
+  --sha256: sha256-JxQTS5f01WFBf4kEYTMoiju9SBXQls7ThH+Z1dgW6NI=
   subdir:
     cardano-node
     trace-forward
 
 source-repository-package
   type: git
-  location: https://github.com/IntersectMBO/ouroboros-consensus
-  tag: 840e789b1cd112e161820a20d30d4546f30e6209
-  --sha256: sha256-/8uDGUII3fR7N8pDfKQmOvM09/A8lwh8WcUV/tMLEAU=
+  location: https://github.com/IntersectMBO/cardano-base
+  tag: 3446787a29853c81fab4ae85e24d4beb71607aae
+  --sha256: sha256-SBVaQNv9rX08eLQcKyycTekDHs1OqNgQp+u63VQd+K0=
+  subdir:
+    cardano-base
+    cardano-binary
+    cardano-crypto-class
+    cardano-crypto-leios
+    cardano-crypto-praos
+    cardano-slotting
+    cardano-strict-containers
+
+source-repository-package
+  type: git
+  location: https://github.com/IntersectMBO/cardano-keys
+  tag: 6100179aa4851f5a602bfba540fb129766316d07
+  --sha256: sha256-Kk/YYR7WG4jbubJOimkR1id5gsMz4Uih6zjy19fn36s=
+  subdir:
+    cardano-keys
 
 source-repository-package
   type: git
   location: https://github.com/IntersectMBO/cardano-ledger
-  tag: 9df9f98cce86c5f2195142b2c02dd9b39dd9dc7c
-  --sha256: sha256-di4fCxtSHMOPWIbAd5I5GI1uu+hwReAzTWEFuSwZl2E=
+  tag: 7e72138b4b4979d6b3159ea5c3adcd2c290f9e7f
+  --sha256: sha256-klL0aCRzCxdnj+TClX52PoA+ycbvEo76QglYzzYw7zg=
   subdir:
     libs/cardano-data
     libs/cardano-ledger-api
@@ -195,7 +162,12 @@ source-repository-package
     libs/cardano-ledger-core
     libs/cardano-protocol
     libs/cardano-protocol-tpraos
+    eras/byron/chain/executable-spec
+    eras/byron/ledger/executable-spec
+    eras/byron/ledger/impl
+    eras/byron/crypto
     eras/shelley/impl
+    eras/shelley/test-suite
     eras/mary/impl
     eras/allegra/impl
     eras/alonzo/impl
@@ -206,54 +178,35 @@ source-repository-package
 source-repository-package
   type: git
   location: https://github.com/IntersectMBO/ouroboros-network
-  tag: 96ee6e0e689770b5a3d664c59f2d13b05c5d9c4d
-  --sha256: sha256-Zfs9ynTezee2gULekzZD2BiSJnKsaeUav5REhghYyRw=
+  tag: 7732e7ec55aebe14248b4958fd58050a7d723d71
+  --sha256: sha256-cPrAnoLH9AQ8ZJxCjnnsLFxGM61LYL58Ax/vPCvP9Cc=
   subdir:
+    network-mux
     ouroboros-network
     cardano-diffusion
-    network-mux
+
+source-repository-package
+  type: git
+  location: https://github.com/IntersectMBO/ouroboros-consensus
+  tag: d6856cd1ef9bf303cd73798f5aff6032f555c5d6
+  --sha256: sha256-+yaqE+2L1l0bomW8+yix4rJ9OyJYJ/wDuo+Dxa859Pw=
 
 source-repository-package
   type: git
   location: https://github.com/IntersectMBO/cardano-api
-  tag: cb746d6c6436267ff4b122f01a985baf15b7e641
-  --sha256: sha256-g5RMRUuLy8GcL2R38yOXuXPYMojW5iLQMAEDLf1uokA=
+  tag: 5b62931875b746fc0bf2e3be121677ff54393f13
+  --sha256: sha256-EznuyvBw7PV8Z2H1jEA3TN1VEki/sps7Etsca7RI8wA=
   subdir:
     cardano-api
-    cardano-api-gen
     cardano-rpc
 
 source-repository-package
   type: git
   location: https://github.com/IntersectMBO/cardano-cli
-  tag: 06fff4dc995f0456882b4102fd1a9a5ac68329b3
-  --sha256: sha256-CyC69fyjHj8kDKg7XWpiAIYjgFVu1rTn686wVD+t7L8=
+  tag: c4e6e3c091634918d7f3f4516217ac3fb72d34de
+  --sha256: sha256-2Doz0Qp2m59rBUYdBCp7CaMmVu2UmQdAfcrie6NF3dE=
   subdir:
     cardano-cli
-
--- w42: the ledger `testlib` sublibraries (a real dependency of cardano-api's library)
--- now require `cuddle >=1.8`, which CHaP does not yet publish (tops out at 1.2.0.0).
--- Pin cuddle from upstream git until CHaP catches up. Replaces the earlier
--- `allow-older …:cuddle` workaround, which forced the old 1.1.2.0 that no longer typechecks.
-source-repository-package
-  type: git
-  location: https://github.com/input-output-hk/cuddle
-  tag: 416f7aeaa510d4be5ea8f1d26d4cdd5501629058
-  --sha256: sha256-uQk1D1MiCaaoI0XzH4K666UGpHngm0XZDdbiK0+9K2s=
-
-source-repository-package
-  type: git
-  location: https://github.com/IntersectMBO/cardano-keys
-  tag: f89a91b41ff171dd062a0cae0e93b8b999fedf40
-  --sha256: sha256-UBWBai91SXzC/JQY4FVjXGaf/C0xHcz7+BH13oAT+fY=
-  subdir:
-    cardano-keys
-
-source-repository-package
-  type: git
-  location: https://github.com/IntersectMBO/cardano-config
-  tag: 3ea0916679922c0694e4835d2491c3ae9146d037
-  --sha256: sha256-IXItIbCb689cIjE6zFJd9GW7fiKuSGbBA801gwg9avM=
 
 -- Fork with iohk-monitoring + tracer-transformers ported to contra-tracer 0.2.
 -- Do NOT include the bundled contra-tracer subdir (still on 0.1.x); CHaP's
@@ -266,13 +219,3 @@ source-repository-package
   subdir:
     iohk-monitoring
     tracer-transformers
-
--- CHaP's ekg-forward-1.2 is too old for the newer ouroboros-network
--- ConnectToArgs API; use the exact fork+commit the w32 node pins (it moved from
--- f-f to input-output-hk in w32).
-source-repository-package
-  type: git
-  location: https://github.com/input-output-hk/ekg-forward
-  tag: 85470ae7e8fac9711682234ed39a36eec3d45a9b
-  --sha256: sha256-yk67GraJUsFi5mSETnaeuKNSnNRLOri6FK5yzmRLzxU=
-
