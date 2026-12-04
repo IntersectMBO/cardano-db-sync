@@ -73,6 +73,9 @@ mkBlock blk slid =
     , blockOpCert = Nothing
     , blockOpCertCounter = Nothing
     , blockHasLeiosCert = False
+    , blockEbAnnouncementHash = Nothing
+    , blockEbAnnouncementSize = Nothing
+    , blockEbClosureSize = Nothing
     }
 
 mkBlockHash :: Word64 -> ByteString

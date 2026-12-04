@@ -243,6 +243,9 @@ insertValidateShelleyGenesisDist' syncEnv dbEnv networkName cfg shelleyInitiatio
         , DB.blockOpCert = Nothing
         , DB.blockOpCertCounter = Nothing
         , DB.blockHasLeiosCert = False
+        , DB.blockEbAnnouncementHash = Nothing
+        , DB.blockEbAnnouncementSize = Nothing
+        , DB.blockEbClosureSize = Nothing
         }
 
 -- | Validate that the initial Genesis distribution in the DB matches the Genesis data.

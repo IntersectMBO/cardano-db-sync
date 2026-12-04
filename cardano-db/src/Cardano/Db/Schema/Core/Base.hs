@@ -80,6 +80,15 @@ data Block = Block
   , blockOpCertCounter :: !(Maybe Word64) -- sqltype=hash63type
   -- New for Dijkstra
   , blockHasLeiosCert :: !Bool -- Whether the block body carries a Leios certificate.
+  , -- The endorser-block references announcement made by this block's header, if any. A
+    -- header announces an EB that a later block certifies, so these are NULL on the
+    -- certifying block itself.
+    blockEbAnnouncementHash :: !(Maybe ByteString) -- sqltype=hash32type
+  , blockEbAnnouncementSize :: !(Maybe Word32) -- sqltype=word31type
+  , -- Set only on a certifying block: the certified EB's transaction closure is what the
+    -- node spliced into this block's body, and this is the ledger's txs-size measure of
+    -- it, the quantity bounded by leios_max_eb_txs_size.
+    blockEbClosureSize :: !(Maybe Word64) -- sqltype=word63type
   }
   deriving (Eq, Show, Generic)
 
@@ -112,6 +121,9 @@ blockDecoder =
     <*> D.column (D.nullable D.bytea) -- blockOpCert
     <*> D.column (D.nullable $ fromIntegral <$> D.int8) -- blockOpCertCounter
     <*> D.column (D.nonNullable D.bool) -- blockHasLeiosCert
+    <*> D.column (D.nullable D.bytea) -- blockEbAnnouncementHash
+    <*> D.column (D.nullable $ fromIntegral <$> D.int4) -- blockEbAnnouncementSize
+    <*> D.column (D.nullable $ fromIntegral <$> D.int8) -- blockEbClosureSize
 
 blockEncoder :: E.Params Block
 blockEncoder =
@@ -132,6 +144,9 @@ blockEncoder =
     , blockOpCert >$< E.param (E.nullable E.bytea)
     , blockOpCertCounter >$< E.param (E.nullable $ fromIntegral >$< E.int8)
     , blockHasLeiosCert >$< E.param (E.nonNullable E.bool)
+    , blockEbAnnouncementHash >$< E.param (E.nullable E.bytea)
+    , blockEbAnnouncementSize >$< E.param (E.nullable $ fromIntegral >$< E.int4)
+    , blockEbClosureSize >$< E.param (E.nullable $ fromIntegral >$< E.int8)
     ]
 
 -----------------------------------------------------------------------------------------------------------------------------------
@@ -866,6 +881,82 @@ leiosCertEncoder =
     , leiosCertSignerCount >$< E.param (E.nonNullable $ fromIntegral >$< E.int4)
     , leiosCertSigners >$< E.param (E.nonNullable E.bytea)
     , leiosCertSignature >$< E.param (E.nonNullable E.bytea)
+    ]
+
+-----------------------------------------------------------------------------------------------------------------------------------
+-- Table Name: leios_cert_signer
+-- Description: One row per committee seat that signed a block's Leios certificate, ie the
+--   certificate's signer bitfield resolved to pools. Derivable from `leios_cert.signers`
+--   and `leios_committee`, and kept as a table so the common per-pool queries do not have
+--   to redo the bit arithmetic.
+-----------------------------------------------------------------------------------------------------------------------------------
+data LeiosCertSigner = LeiosCertSigner
+  { leiosCertSignerBlockId :: !BlockId
+  , leiosCertSignerSeatIndex :: !Word32 -- sqltype=word31type
+  , leiosCertSignerPoolHashId :: !PoolHashId
+  }
+  deriving (Eq, Show, Generic)
+
+type instance Key LeiosCertSigner = LeiosCertSignerId
+instance DbInfo LeiosCertSigner
+
+leiosCertSignerDecoder :: D.Row LeiosCertSigner
+leiosCertSignerDecoder =
+  LeiosCertSigner
+    <$> idDecoder BlockId -- leiosCertSignerBlockId
+    <*> D.column (D.nonNullable $ fromIntegral <$> D.int4) -- leiosCertSignerSeatIndex
+    <*> idDecoder PoolHashId -- leiosCertSignerPoolHashId
+
+leiosCertSignerEncoder :: E.Params LeiosCertSigner
+leiosCertSignerEncoder =
+  mconcat
+    [ leiosCertSignerBlockId >$< idEncoder getBlockId
+    , leiosCertSignerSeatIndex >$< E.param (E.nonNullable $ fromIntegral >$< E.int4)
+    , leiosCertSignerPoolHashId >$< idEncoder getPoolHashId
+    ]
+
+-----------------------------------------------------------------------------------------------------------------------------------
+-- Table Name: leios_committee
+-- Description: The Leios voting committee of an epoch, one row per seat. The ledger seats
+--   the pools with the most stake and the certificate's signer bitfield is indexed by seat,
+--   so without this table the bitfield cannot be attributed to anyone. `block_id` is the
+--   epoch-boundary block that recorded the committee, which is what rollbacks key on.
+-----------------------------------------------------------------------------------------------------------------------------------
+data LeiosCommittee = LeiosCommittee
+  { leiosCommitteeBlockId :: !BlockId
+  , leiosCommitteeEpochNo :: !Word64 -- sqltype=word31type
+  , leiosCommitteeSeatIndex :: !Word32 -- sqltype=word31type
+  , leiosCommitteePoolHashId :: !PoolHashId
+  , leiosCommitteeWeight :: !Double
+  , leiosCommitteeBlsKey :: !(Maybe ByteString)
+  , leiosCommitteeProvisional :: !Bool
+  }
+  deriving (Eq, Show, Generic)
+
+type instance Key LeiosCommittee = LeiosCommitteeId
+instance DbInfo LeiosCommittee
+
+leiosCommitteeDecoder :: D.Row LeiosCommittee
+leiosCommitteeDecoder =
+  LeiosCommittee
+    <$> idDecoder BlockId -- leiosCommitteeBlockId
+    <*> D.column (D.nonNullable $ fromIntegral <$> D.int4) -- leiosCommitteeEpochNo
+    <*> D.column (D.nonNullable $ fromIntegral <$> D.int4) -- leiosCommitteeSeatIndex
+    <*> idDecoder PoolHashId -- leiosCommitteePoolHashId
+    <*> D.column (D.nonNullable D.float8) -- leiosCommitteeWeight
+    <*> D.column (D.nullable D.bytea) -- leiosCommitteeBlsKey
+    <*> D.column (D.nonNullable D.bool) -- leiosCommitteeProvisional
+
+leiosCommitteeEncoder :: E.Params LeiosCommittee
+leiosCommitteeEncoder =
+  mconcat
+    [ leiosCommitteeBlockId >$< idEncoder getBlockId
+    , leiosCommitteeEpochNo >$< E.param (E.nonNullable $ fromIntegral >$< E.int4)
+    , leiosCommitteeSeatIndex >$< E.param (E.nonNullable $ fromIntegral >$< E.int4)
+    , leiosCommitteePoolHashId >$< idEncoder getPoolHashId
+    , leiosCommitteeWeight >$< E.param (E.nonNullable E.float8)
+    , leiosCommitteeBlsKey >$< E.param (E.nullable E.bytea)
+    , leiosCommitteeProvisional >$< E.param (E.nonNullable E.bool)
     ]
 
 -----------------------------------------------------------------------------------------------------------------------------------

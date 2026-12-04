@@ -2,6 +2,8 @@
 
 ## Unreleased
 - Experimental Dijkstra era support: sub-transactions, direct deposits, transaction guards, account balance assertions, Leios certificates, pool BLS keys, the Dijkstra and Leios protocol parameters, and Plutus V4. The schema it adds is provisional and may be renamed, re-typed or dropped without the deprecation period the rest of the schema gets; the affected columns are marked in [doc/schema.md](doc/schema.md).
+- Experimental Leios support beyond the certificate itself: the voting committee of each epoch with its seat weights and voting keys (`leios_committee`), the certificate's signers resolved to pools (`leios_cert_signer`), the endorser-block references announcement a header makes (`block.eb_announcement_hash` and `eb_announcement_size`) and the size of the certified endorser block's transaction closure (`block.eb_closure_size`).
+- From Dijkstra on, `block.proto_major` and `proto_minor` no longer hold a protocol version. The Leios header replaces it with the highest major version the producer could hard fork into and a self-reported software tag (CIP-0203), which the node does not validate. The two columns store those values as they came.
 
 ## 13.9.0.0
 - Pin dependencies to node 11.2.3: `ouroboros-consensus` 5.4.0.1, `cardano-api` 11.12.0.0, `cardano-ledger-dijkstra` 0.5.0.0 and `cardano-protocol` 0.2.0.2. The last of these restores the pre-protocol-version-12 decoder for the Praos block header, which does not enforce the header's list length.

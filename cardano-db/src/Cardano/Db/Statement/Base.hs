@@ -38,7 +38,7 @@ import Cardano.Db.Schema.Types (utcTimeAsTimestampDecoder)
 import Cardano.Db.Schema.Variants (TxOutVariantType)
 import Cardano.Db.Statement.EpochAndProtocol (deleteEpochFinalizedFromEpoch)
 import Cardano.Db.Statement.Function.Core (ResultType (..), ResultTypeBulk (..), runSession, runSessionEntity)
-import Cardano.Db.Statement.Function.Delete (deleteWhereCount)
+import Cardano.Db.Statement.Function.Delete (deleteWhereCount, parameterisedDeleteWhere)
 import Cardano.Db.Statement.Function.Insert (insert, insertCheckUnique)
 import Cardano.Db.Statement.Function.InsertBulk (insertBulk, insertBulkJsonb)
 import Cardano.Db.Statement.Function.Query (adaSumDecoder, countAll, parameterisedCountWhere)
@@ -1497,6 +1497,38 @@ insertLeiosCertStmt =
 
 insertLeiosCert :: HasCallStack => SCB.LeiosCert -> DbM Id.LeiosCertId
 insertLeiosCert leiosCert = runSession mkDbCallStack $ HsqlSes.statement leiosCert insertLeiosCertStmt
+
+insertLeiosCertSignerStmt :: HsqlStmt.Statement SCB.LeiosCertSigner Id.LeiosCertSignerId
+insertLeiosCertSignerStmt =
+  insert
+    SCB.leiosCertSignerEncoder
+    (WithResult $ HsqlD.singleRow $ Id.idDecoder Id.LeiosCertSignerId)
+
+insertLeiosCertSigner :: HasCallStack => SCB.LeiosCertSigner -> DbM Id.LeiosCertSignerId
+insertLeiosCertSigner signer = runSession mkDbCallStack $ HsqlSes.statement signer insertLeiosCertSignerStmt
+
+insertLeiosCommitteeStmt :: HsqlStmt.Statement SCB.LeiosCommittee Id.LeiosCommitteeId
+insertLeiosCommitteeStmt =
+  insert
+    SCB.leiosCommitteeEncoder
+    (WithResult $ HsqlD.singleRow $ Id.idDecoder Id.LeiosCommitteeId)
+
+insertLeiosCommittee :: HasCallStack => SCB.LeiosCommittee -> DbM Id.LeiosCommitteeId
+insertLeiosCommittee committee = runSession mkDbCallStack $ HsqlSes.statement committee insertLeiosCommitteeStmt
+
+-- | Drop the committee rows recorded for an epoch. At an epoch boundary the authoritative
+-- committee replaces the provisional look-ahead written for the same epoch one boundary
+-- earlier.
+deleteLeiosCommitteeForEpoch :: HasCallStack => Word64 -> DbM ()
+deleteLeiosCommitteeForEpoch epochNo =
+  runSession mkDbCallStack $
+    HsqlSes.statement
+      epochNo
+      ( parameterisedDeleteWhere @SCB.LeiosCommittee
+          "epoch_no"
+          "="
+          (HsqlE.param $ HsqlE.nonNullable $ fromIntegral >$< HsqlE.int4)
+      )
 
 --------------------------------------------------------------------------------
 -- Statement for querying withdrawals with non-null redeemer_id

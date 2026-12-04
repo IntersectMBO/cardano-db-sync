@@ -59,12 +59,15 @@ A table for blocks on the chain.
 | `size` | word31type | The block size (in bytes). Note, this size value is not expected to be the same as the sum of the tx sizes due to the fact that txs being stored in segwit format and oddities in the CBOR encoding. |
 | `time` | timestamp | The block time (UTCTime). |
 | `tx_count` | integer (64) | The number of transactions in this block. |
-| `proto_major` | word63type | The block's major protocol number. |
-| `proto_minor` | word63type | The block's minor protocol number. Carries a CIP-0203 software tag when the producer sets one. |
+| `proto_major` | word63type | The block's major protocol number. From Dijkstra on this is not a protocol version: the Leios header carries the highest major version the producer could hard fork into instead, in the same wire format, and the node validates neither field. |
+| `proto_minor` | word63type | The block's minor protocol number. Carries a CIP-0203 software tag when the producer sets one. From Dijkstra on it is only that tag, self-reported; see `proto_major`. |
 | `vrf_key` | string | The VRF key of the creator of this block. |
 | `op_cert` | hash32type | The hash of the operational certificate of the block producer. |
 | `op_cert_counter` | word63type | The value of the counter used to produce the operational certificate. |
 | `has_leios_cert` | boolean | True if the block body carries a Leios certificate, ie if this block certifies an endorser block; the certificate itself is in `leios_cert`. False on every block before the Dijkstra era. New in 13.8-Dijkstra (experimental). |
+| `eb_announcement_hash` | hash32type | The hash of the endorser-block references announcement made by this block's header. The announcement names an endorser block for a *later* block to certify, so it is never set on the certifying block itself; NULL on every header that announces nothing. New in 13.8-Dijkstra (experimental). |
+| `eb_announcement_size` | word31type | The size the header declares for the announced endorser-block references. NULL whenever `eb_announcement_hash` is. New in 13.8-Dijkstra (experimental). |
+| `eb_closure_size` | word63type | On a certifying block (`has_leios_cert`), the size of the certified endorser block's transaction closure, which is the body the node delivered for this block. Measured as the ledger measures it, so it is directly comparable to `epoch_param.leios_max_eb_txs_size`; the closure's transaction count is `tx_count`. NULL on every other block. New in 13.8-Dijkstra (experimental). |
 
 ### `tx`
 
@@ -316,6 +319,36 @@ The Leios certificate carried by a Dijkstra block body. A block that carries one
 | `signer_count` | word31type | How many committee seats contributed to the certificate, ie the population count of `signers`. New in 13.8-Dijkstra (experimental). |
 | `signers` | bytea | Which committee seats signed, as a bitfield of `ceil(leios_committee_size / 8)` bytes, MSB-first, with bit `i` set iff seat `i` signed. New in 13.8-Dijkstra (experimental). |
 | `signature` | bytea | The aggregate BLS signature over the certified endorser block. New in 13.8-Dijkstra (experimental). |
+
+### `leios_cert_signer`
+
+Which pools signed a block's Leios certificate: `leios_cert.signers` resolved against the committee seated for the epoch. Derived data — the same rows follow from `leios_cert.signers` and `leios_committee` — and kept as a table so per-pool queries need no bit arithmetic. Empty on every network that has not forked to Dijkstra. New in 13.8-Dijkstra (experimental).
+
+* Primary Id: `id`
+
+| Column name | Type | Description |
+|-|-|-|
+| `id` | integer (64) |  |
+| `block_id` | integer (64) | The Block table index of the certifying block. New in 13.8-Dijkstra (experimental). |
+| `seat_index` | word31type | The committee seat that signed, ie the bit index in `leios_cert.signers`. New in 13.8-Dijkstra (experimental). |
+| `pool_hash_id` | integer (64) | The PoolHash table index of the pool holding that seat. New in 13.8-Dijkstra (experimental). |
+
+### `leios_committee`
+
+The Leios voting committee of an epoch, one row per seat. The ledger seats the pools with the most stake, largest first, and a certificate's signer bitfield is indexed by seat, so this table is what makes the bitfield attributable. Empty on every network that has not forked to Dijkstra. New in 13.8-Dijkstra (experimental).
+
+* Primary Id: `id`
+
+| Column name | Type | Description |
+|-|-|-|
+| `id` | integer (64) |  |
+| `block_id` | integer (64) | The Block table index of the epoch-boundary block that recorded this committee. Rollbacks key on it. New in 13.8-Dijkstra (experimental). |
+| `epoch_no` | word31type | The epoch this committee votes in. New in 13.8-Dijkstra (experimental). |
+| `seat_index` | word31type | The seat's position in the committee, which is the bit index used by `leios_cert.signers`. New in 13.8-Dijkstra (experimental). |
+| `pool_hash_id` | integer (64) | The PoolHash table index of the pool holding the seat. New in 13.8-Dijkstra (experimental). |
+| `weight` | double precision | The seat's voting weight: the pool's share of the active stake, as fixed when the snapshot the committee was selected from was taken. New in 13.8-Dijkstra (experimental). |
+| `bls_key` | bytea | The voting key the seat votes with. NULL for a keyless seat: the pool registered no BLS key, or the key it registered has aged out (CIP-0164 honours a key for `leios_max_key_age` epochs). A keyless pool keeps its seat but cannot vote. New in 13.8-Dijkstra (experimental). |
+| `provisional` | boolean | False for the authoritative committee of `epoch_no`, taken from the matured snapshot at that epoch's boundary. True for the one-epoch look-ahead taken from the mark snapshot one boundary earlier: the stake behind it is still moving, so it is an estimate, and the authoritative row replaces it when the chain reaches the epoch. New in 13.8-Dijkstra (experimental). |
 
 ### `pool_metadata_ref`
 

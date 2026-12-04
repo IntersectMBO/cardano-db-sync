@@ -92,6 +92,10 @@ data Block = Block
   , -- The Leios certificate in the block body, if any; its presence is what makes
     -- this block a certifying block. Always 'Nothing' before the Dijkstra era.
     blkLeiosCert :: !(Maybe LeiosCertificate)
+  , -- The endorser-block references announcement the header makes, if any. Independent of
+    -- 'blkLeiosCert': a header announces an EB that a later block certifies, so the two
+    -- never appear on the same block. Always 'Nothing' before the Dijkstra era.
+    blkEbAnnouncement :: !(Maybe Ledger.EbReferencesAnnouncement)
   , blkTxs :: [Tx] -- intentionally left lazy to delay the tx transformation
   }
 
@@ -120,6 +124,7 @@ fromAllegraBlock blk =
     , blkOpCert = blockOpCertKeyTPraos blk
     , blkOpCertCounter = blockOpCertCounterTPraos blk
     , blkLeiosCert = Nothing
+    , blkEbAnnouncement = Nothing
     , blkTxs = map fromAllegraTx (getTxs blk)
     }
 
@@ -138,6 +143,7 @@ fromShelleyBlock blk =
     , blkOpCert = blockOpCertKeyTPraos blk
     , blkOpCertCounter = blockOpCertCounterTPraos blk
     , blkLeiosCert = Nothing
+    , blkEbAnnouncement = Nothing
     , blkTxs = map fromShelleyTx (getTxs blk)
     }
 
@@ -156,6 +162,7 @@ fromMaryBlock blk =
     , blkOpCert = blockOpCertKeyTPraos blk
     , blkOpCertCounter = blockOpCertCounterTPraos blk
     , blkLeiosCert = Nothing
+    , blkEbAnnouncement = Nothing
     , blkTxs = map fromMaryTx (getTxs blk)
     }
 
@@ -174,6 +181,7 @@ fromAlonzoBlock iope mprices blk =
     , blkOpCert = blockOpCertKeyTPraos blk
     , blkOpCertCounter = blockOpCertCounterTPraos blk
     , blkLeiosCert = Nothing
+    , blkEbAnnouncement = Nothing
     , blkTxs = map (fromAlonzoTx iope mprices) (getTxs blk)
     }
 
@@ -192,6 +200,7 @@ fromBabbageBlock iope mprices blk =
     , blkOpCert = blockOpCertKeyPraos blk
     , blkOpCertCounter = blockOpCertCounterPraos blk
     , blkLeiosCert = Nothing
+    , blkEbAnnouncement = Nothing
     , blkTxs = map (fromBabbageTx iope mprices) (getTxs blk)
     }
 
@@ -210,6 +219,7 @@ fromConwayBlock iope mprices blk =
     , blkOpCert = blockOpCertKeyPraos blk
     , blkOpCertCounter = blockOpCertCounterPraos blk
     , blkLeiosCert = Nothing
+    , blkEbAnnouncement = Nothing
     , blkTxs = map (fromConwayTx iope mprices) (getTxs blk)
     }
 
@@ -228,6 +238,7 @@ fromDijkstraBlock iope mprices blk =
     , blkOpCert = blockOpCertKeyLeios blk
     , blkOpCertCounter = blockOpCertCounterLeios blk
     , blkLeiosCert = getLeiosCert blk
+    , blkEbAnnouncement = getEbAnnouncement blk
     , blkTxs = map (fromDijkstraTx iope mprices) (getTxs blk)
     }
 
@@ -242,6 +253,14 @@ getLeiosCert :: DijkstraEraBlockBody era => ShelleyBlock p era -> Maybe LeiosCer
 getLeiosCert blk =
   fromLeiosCert
     <$> Ledger.strictMaybeToMaybe (Ledger.blockBody (Consensus.shelleyBlockRaw blk) ^. leiosCertBlockBodyL)
+
+-- | The endorser-block references announcement the header makes, if it makes one. Only a
+-- Leios header has a place to put one.
+getEbAnnouncement ::
+  ShelleyBlock (Praos2 StandardCrypto) era ->
+  Maybe Ledger.EbReferencesAnnouncement
+getEbAnnouncement =
+  Ledger.strictMaybeToMaybe . Leios.hbEbReferencesAnnouncement . Leios.headerBody . blockHeader
 
 -- | A Leios certificate holds the aggregate BLS signature and the bitfield saying which
 -- committee seats contributed to it. The bitfield is @ceil(committeeSize / 8)@ bytes,
