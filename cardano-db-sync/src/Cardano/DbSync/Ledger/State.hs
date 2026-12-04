@@ -50,13 +50,18 @@ import qualified Cardano.Ledger.Alonzo.PParams as Alonzo
 import Cardano.Ledger.Alonzo.Scripts
 import Cardano.Ledger.BaseTypes (StrictMaybe)
 import qualified Cardano.Ledger.BaseTypes as Ledger
+import qualified Cardano.Ledger.Block as Block
 import Cardano.Ledger.Coin
 import Cardano.Ledger.Conway.Core as Shelley
 import Cardano.Ledger.Conway.Governance
 import qualified Cardano.Ledger.Conway.Governance as Shelley
+import qualified Cardano.Ledger.Dijkstra as EB
+import Cardano.Ledger.Dijkstra.Block.Endorser (EbTransactions (..), EraEndorserBlock (..))
 import Cardano.Ledger.Shelley.AdaPots (AdaPots (..), sumAdaPots)
 import qualified Cardano.Ledger.Shelley.LedgerState as Shelley
+import Cardano.Ledger.State (EbAnnouncement (..))
 import Cardano.Prelude hiding (atomically)
+import qualified Cardano.Protocol.Leios.BlockHeader as Leios
 import Cardano.Slotting.EpochInfo (EpochInfo, epochInfoEpoch)
 import Cardano.Slotting.Slot (
   EpochNo (..),
@@ -72,6 +77,7 @@ import Control.Concurrent.Class.MonadSTM.Strict (
  )
 import Control.Concurrent.STM.TBQueue (newTBQueueIO)
 import Control.ResourceRegistry (runWithTempRegistry)
+import Control.State.Transition.Extended (SingEP (EPDiscard), ValidationPolicy (ValidateNone))
 import qualified Control.Tracer as Tracer
 import qualified Data.ByteString.Base16 as Base16
 import qualified Data.ByteString.Char8 as BS
@@ -85,27 +91,28 @@ import qualified Data.Strict.Maybe as Strict
 import qualified Data.Text as Text
 import Data.Time.Clock (UTCTime, getCurrentTime)
 import GHC.IO.Exception (userError)
-import Lens.Micro ((%~), (^.))
+import Lens.Micro ((%~), (.~), (^.))
 import Ouroboros.Consensus.Block (
   WithOrigin (..),
+  blockLeiosCert,
   blockHash,
   blockIsEBB,
   blockPrevHash,
  )
 import Ouroboros.Consensus.BlockchainTime.WallClock.Types (SystemStart (..))
-import Ouroboros.Consensus.Cardano.Block (ConwayEra, DijkstraEra, LedgerState (..))
+import Ouroboros.Consensus.Cardano.Block (ConwayEra, DijkstraEra, HardForkBlock (BlockDijkstra), HardForkLedgerConfig (CardanoLedgerConfig), LedgerState (..), StandardCrypto)
 import Ouroboros.Consensus.Cardano.CanHardFork ()
 import Ouroboros.Consensus.Config (TopLevelConfig (..), configCodec, configLedger)
 import Ouroboros.Consensus.HardFork.Abstract
 import qualified Ouroboros.Consensus.HardFork.Combinator as Consensus
 import Ouroboros.Consensus.HardFork.Combinator.Basics (LedgerState (..))
+import Ouroboros.Consensus.HardFork.Combinator.PartialConfig (completeLedgerConfig)
 import Ouroboros.Consensus.HardFork.Combinator.State (epochInfoLedger)
 import qualified Ouroboros.Consensus.HardFork.History as History
 import Ouroboros.Consensus.Ledger.Abstract (LedgerResult)
 import qualified Ouroboros.Consensus.Ledger.Abstract as Consensus
-import Ouroboros.Consensus.Ledger.Tables (DiffMK, EmptyMK, ValuesMK)
+import Ouroboros.Consensus.Ledger.Tables (CanStowLedgerTables (..), DiffMK, EmptyMK, ValuesMK)
 import Ouroboros.Consensus.Ledger.Extended (ExtLedgerCfg (..), ExtLedgerState (..))
-import Ouroboros.Consensus.Ledger.SupportsMempool (HasTxs (extractTxs))
 import Ouroboros.Consensus.Ledger.Tables.Utils (
   calculateDifference,
   forgetLedgerTables,
@@ -113,11 +120,9 @@ import Ouroboros.Consensus.Ledger.Tables.Utils (
   trackingToDiffs,
  )
 import qualified Ouroboros.Consensus.Node.ProtocolInfo as Consensus
+import Ouroboros.Consensus.Protocol.Praos2 (Praos2)
 import Ouroboros.Consensus.Shelley.Ledger.Block
 import qualified Ouroboros.Consensus.Shelley.Ledger.Ledger as Consensus
-import Ouroboros.Consensus.Storage.LedgerDB.Forker (
-  ResolveLeiosBlock (applyLeiosClosure, blockLeiosCert, inlineLeiosClosure),
- )
 import Ouroboros.Consensus.Storage.LedgerDB.Snapshots
 import Ouroboros.Consensus.Storage.LedgerDB.V2.Backend hiding (Trace)
 import qualified Ouroboros.Consensus.Storage.LedgerDB.V2.InMemory as InMem
@@ -643,33 +648,42 @@ tickThenReapplyCheckHash env cfg block = do
 -- inlined as the body, but the node applies the closure to the /unticked/
 -- parent state and then the block with its on-wire empty body. Ticking first
 -- diverges from the node whenever a certifying block opens an epoch.
---
--- 'applyLeiosClosure' drops the closure's per-tx ledger events, so closure txs
--- get no 'LedgerDeposits' and 'insertTx' falls back to deriving the deposit.
+-- EB replay discards per-transaction events. For those transactions, insertTx
+-- derives the deposit from the transaction and the database.
 reapplyWithLeiosClosure ::
   ExtLedgerCfg CardanoBlock ->
   CardanoBlock ->
   ExtLedgerState CardanoBlock ValuesMK ->
   Either SyncNodeError (LedgerResult CardanoBlock (ExtLedgerState CardanoBlock DiffMK))
-reapplyWithLeiosClosure cfg block st =
-  case (blockLeiosCert block, extractTxs block) of
-    (Nothing, _) -> Right $ tickThenReapply block st
-    -- The ChainSync server falls back to the bare block when it cannot resolve
-    -- the closure; applying that would silently drop the EB's txs.
-    (Just _, []) -> Left . SNErrLedgerState $ "Certifying block without its EB closure: " <> blockHashStr
-    (Just _, closureTxs) ->
-      case applyLeiosClosure ledgerCfg closureTxs (ledgerState st) of
-        Left err ->
-          Left . SNErrLedgerState $
-            "applyLeiosClosure failed for certifying block " <> blockHashStr <> ": " <> show err
-        Right afterClosure ->
-          let closureDiff = trackingToDiffs $ calculateDifference (ledgerState st) afterClosure
-           in Right $
-                prependDiffs closureDiff
-                  <$> tickThenReapply (inlineLeiosClosure block []) st {ledgerState = afterClosure}
+reapplyWithLeiosClosure cfg block st
+  | BlockDijkstra rb <- block, isJust (blockLeiosCert block) = do
+      let stowed = stowLedgerTables st
+      parent <- maybe (Left missingAnnouncement) Right (getNewEpochState @DijkstraEra stowed)
+      case parent ^. Shelley.nesEsL . Shelley.esLStateL . Shelley.lsLastEbAnnouncementL of
+        Ledger.SJust announcement
+          | not (ebIsApplied announcement)
+          , ebAnnouncementSlotNo announcement == parent ^. Shelley.nesLastTickSlotNoL -> pure ()
+        _ -> Left missingAnnouncement
+      let Block.Block hdr body = shelleyBlockRaw rb
+          -- ChainSync sends the ordered EB transactions, without the separate
+          -- vector of announced references. Replay the already validated EB.
+          eb = mkBasicEndorserBlock & transactionsEndorserBlockL .~ EbTransactions (body ^. txSeqBlockBodyL)
+          bare = BlockDijkstra rb {shelleyBlockRaw = Block.Block hdr (body & txSeqBlockBodyL .~ mempty)}
+      (newEpochState, _) <-
+        first (SNErrLedgerState . show) $
+          EB.applyEndorserBlockEither @(Leios.Header StandardCrypto) EPDiscard ValidateNone globals parent eb
+      let afterEB = unstowLedgerTables (applyNewEpochState newEpochState stowed)
+          ebDiff = trackingToDiffs $ calculateDifference st afterEB
+      pure $ prependDiffs ebDiff <$> tickThenReapply bare afterEB
+  | otherwise = Right $ tickThenReapply block st
   where
-    ledgerCfg = configLedger $ getExtLedgerCfg cfg
-    blockHashStr = Text.unpack . renderByteArray . SBS.fromShort . Consensus.getOneEraHash $ blockHash block
+    hfCfg = configLedger $ getExtLedgerCfg cfg
+    ei = epochInfoLedger hfCfg (hardForkLedgerStatePerEra $ ledgerState st)
+    globals = case hfCfg of
+      CardanoLedgerConfig _ _ _ _ _ _ _ dijkstra ->
+        Consensus.shelleyLedgerGlobals $
+          completeLedgerConfig (Proxy @(ShelleyBlock (Praos2 StandardCrypto) DijkstraEra)) ei dijkstra
+    missingAnnouncement = SNErrLedgerState $ "Certifying block without an unapplied EB announcement from its parent: " <> show (blockHash block)
     tickThenReapply = Consensus.tickThenReapplyLedgerResult Consensus.ComputeLedgerEvents cfg
 
 getHeaderHash :: HeaderHash CardanoBlock -> ByteString

@@ -216,7 +216,7 @@ fromDijkstraBlock iope mprices blk =
     , blkOpCertCounter = blockOpCertCounterDijkstra blk
     , blkTxs = map (fromDijkstraTx iope mprices) (getTxs blk)
     , blkHasLeiosCert = isJust leiosCert
-    , blkLeiosEbAnnouncement = strictMaybeToMaybe (pHeaderLeiosEbAnnouncement (blockHeader blk))
+    , blkLeiosEbAnnouncement = strictMaybeToMaybe (Leios.hbEbReferencesAnnouncement (getHeaderBodyDijkstra (blockHeader blk)))
     , blkLeiosCert = leiosCert
     }
   where

@@ -63,7 +63,7 @@ import Prelude (id)
 --------------------------------------------------------------------------
 
 -- | Consensus StateRef type used for snapshot operations.
-type ConsensusStateRef = Consensus.StateRef IO ExtLedgerState CardanoBlock
+type ConsensusStateRef = Consensus.StateRef IO CardanoBlock
 
 data HasLedgerEnv = HasLedgerEnv
   { leTrace :: !(Trace IO Text)
@@ -109,7 +109,7 @@ data CardanoLedgerState = CardanoLedgerState
 -- | Full state with handle, used during block application and snapshotting.
 data DbSyncStateRef = DbSyncStateRef
   { srState :: !CardanoLedgerState
-  , srTables :: !(LedgerTablesHandle IO ExtLedgerState CardanoBlock)
+  , srTables :: !(LedgerTablesHandle IO CardanoBlock)
   , srCanClose :: !(StrictTVar IO Bool)
   }
 
