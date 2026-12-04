@@ -42,7 +42,7 @@ import Cardano.Ledger.Dijkstra.PParams (
   ppuPerasQuorumThresholdSafetyMarginL,
   ppuPerasTargetCommitteeSizeL,
   ppuRefInputsCostPerDatumByteL,
-  ppuRefInputsCostPerMultiAssetPolicyL,
+  ppuRefInputsCostPerMultiAssetByteL,
   ppuRefScriptCostMultiplierL,
   ppuRefScriptCostStrideL,
  )
@@ -117,7 +117,7 @@ data ParamProposal = ParamProposal
   , -- 'Nothing' when the proposal leaves the cap alone, and also when it removes it.
     pppMaxPledgeLeverage :: !(Maybe Rational)
   , pppMinPoolMargin :: !(Maybe UnitInterval)
-  , pppRefInputsCostPerMultiAssetPolicy :: !(Maybe Coin)
+  , pppRefInputsCostPerMultiAssetByte :: !(Maybe Coin)
   , pppRefInputsCostPerDatumByte :: !(Maybe Coin)
   , -- New for Dijkstra (Peras).
     pppPerasMinCandidateBlockAge :: !(Maybe Word32)
@@ -214,7 +214,7 @@ convertConwayParamProposal pmap =
     , pppRefScriptCostMultiplier = Nothing
     , pppMaxPledgeLeverage = Nothing
     , pppMinPoolMargin = Nothing
-    , pppRefInputsCostPerMultiAssetPolicy = Nothing
+    , pppRefInputsCostPerMultiAssetByte = Nothing
     , pppRefInputsCostPerDatumByte = Nothing
     , pppPerasMinCandidateBlockAge = Nothing
     , pppPerasHealingFactor = Nothing
@@ -249,7 +249,7 @@ convertDijkstraParamProposal pmap =
         Ledger.unboundRational
           <$> (strictMaybeToMaybe (pmap ^. ppuMaxPledgeLeverageL) >>= strictMaybeToMaybe . unMaxPledgeLeverage)
     , pppMinPoolMargin = strictMaybeToMaybe (pmap ^. ppuMinPoolMarginL)
-    , pppRefInputsCostPerMultiAssetPolicy = strictMaybeToMaybe (pmap ^. ppuRefInputsCostPerMultiAssetPolicyL)
+    , pppRefInputsCostPerMultiAssetByte = fromCompact . unCoinPerByte <$> strictMaybeToMaybe (pmap ^. ppuRefInputsCostPerMultiAssetByteL)
     , pppRefInputsCostPerDatumByte = fromCompact . unCoinPerByte <$> strictMaybeToMaybe (pmap ^. ppuRefInputsCostPerDatumByteL)
     , -- Peras.
       pppPerasMinCandidateBlockAge = unSlotInterval <$> strictMaybeToMaybe (pmap ^. ppuPerasMinCandidateBlockAgeL)
@@ -319,7 +319,7 @@ convertBabbageParamProposal epochNo (key, pmap) =
     , pppRefScriptCostMultiplier = Nothing
     , pppMaxPledgeLeverage = Nothing
     , pppMinPoolMargin = Nothing
-    , pppRefInputsCostPerMultiAssetPolicy = Nothing
+    , pppRefInputsCostPerMultiAssetByte = Nothing
     , pppRefInputsCostPerDatumByte = Nothing
     , pppPerasMinCandidateBlockAge = Nothing
     , pppPerasHealingFactor = Nothing
@@ -388,7 +388,7 @@ convertAlonzoParamProposal epochNo (key, pmap) =
     , pppRefScriptCostMultiplier = Nothing
     , pppMaxPledgeLeverage = Nothing
     , pppMinPoolMargin = Nothing
-    , pppRefInputsCostPerMultiAssetPolicy = Nothing
+    , pppRefInputsCostPerMultiAssetByte = Nothing
     , pppRefInputsCostPerDatumByte = Nothing
     , pppPerasMinCandidateBlockAge = Nothing
     , pppPerasHealingFactor = Nothing
@@ -458,7 +458,7 @@ convertShelleyParamProposal epochNo (key, pmap) =
     , pppRefScriptCostMultiplier = Nothing
     , pppMaxPledgeLeverage = Nothing
     , pppMinPoolMargin = Nothing
-    , pppRefInputsCostPerMultiAssetPolicy = Nothing
+    , pppRefInputsCostPerMultiAssetByte = Nothing
     , pppRefInputsCostPerDatumByte = Nothing
     , pppPerasMinCandidateBlockAge = Nothing
     , pppPerasHealingFactor = Nothing

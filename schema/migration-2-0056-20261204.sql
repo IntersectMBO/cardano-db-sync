@@ -36,7 +36,7 @@ BEGIN
     EXECUTE 'ALTER TABLE "epoch_param" ADD COLUMN "ref_script_cost_multiplier" double precision NULL' ;
     EXECUTE 'ALTER TABLE "epoch_param" ADD COLUMN "max_pledge_leverage" double precision NULL' ;
     EXECUTE 'ALTER TABLE "epoch_param" ADD COLUMN "min_pool_margin" double precision NULL' ;
-    EXECUTE 'ALTER TABLE "epoch_param" ADD COLUMN "ref_inputs_cost_per_multi_asset_policy" lovelace NULL' ;
+    EXECUTE 'ALTER TABLE "epoch_param" ADD COLUMN "ref_inputs_cost_per_multi_asset_byte" lovelace NULL' ;
     EXECUTE 'ALTER TABLE "epoch_param" ADD COLUMN "ref_inputs_cost_per_datum_byte" lovelace NULL' ;
     EXECUTE 'ALTER TABLE "epoch_param" ADD COLUMN "peras_min_candidate_block_age" word64type NULL' ;
     EXECUTE 'ALTER TABLE "epoch_param" ADD COLUMN "peras_healing_factor" double precision NULL' ;
@@ -60,7 +60,7 @@ BEGIN
     EXECUTE 'ALTER TABLE "param_proposal" ADD COLUMN "ref_script_cost_multiplier" double precision NULL' ;
     EXECUTE 'ALTER TABLE "param_proposal" ADD COLUMN "max_pledge_leverage" double precision NULL' ;
     EXECUTE 'ALTER TABLE "param_proposal" ADD COLUMN "min_pool_margin" double precision NULL' ;
-    EXECUTE 'ALTER TABLE "param_proposal" ADD COLUMN "ref_inputs_cost_per_multi_asset_policy" lovelace NULL' ;
+    EXECUTE 'ALTER TABLE "param_proposal" ADD COLUMN "ref_inputs_cost_per_multi_asset_byte" lovelace NULL' ;
     EXECUTE 'ALTER TABLE "param_proposal" ADD COLUMN "ref_inputs_cost_per_datum_byte" lovelace NULL' ;
     EXECUTE 'ALTER TABLE "param_proposal" ADD COLUMN "peras_min_candidate_block_age" word64type NULL' ;
     EXECUTE 'ALTER TABLE "param_proposal" ADD COLUMN "peras_healing_factor" double precision NULL' ;

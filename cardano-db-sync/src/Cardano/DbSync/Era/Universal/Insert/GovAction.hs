@@ -311,7 +311,7 @@ insertParamProposal syncEnv blkId txId pp = do
       , DB.paramProposalRefScriptCostMultiplier = fromRational <$> pppRefScriptCostMultiplier pp
       , DB.paramProposalMaxPledgeLeverage = fromRational <$> pppMaxPledgeLeverage pp
       , DB.paramProposalMinPoolMargin = toDouble <$> pppMinPoolMargin pp
-      , DB.paramProposalRefInputsCostPerMultiAssetPolicy = Generic.coinToDbLovelace <$> pppRefInputsCostPerMultiAssetPolicy pp
+      , DB.paramProposalRefInputsCostPerMultiAssetByte = Generic.coinToDbLovelace <$> pppRefInputsCostPerMultiAssetByte pp
       , DB.paramProposalRefInputsCostPerDatumByte = Generic.coinToDbLovelace <$> pppRefInputsCostPerDatumByte pp
       , -- Peras
         DB.paramProposalPerasMinCandidateBlockAge = DbWord64 . fromIntegral <$> pppPerasMinCandidateBlockAge pp
