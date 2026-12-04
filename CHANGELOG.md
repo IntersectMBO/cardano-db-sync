@@ -2,6 +2,8 @@
 
 ## Unreleased
 - Experimental Dijkstra era support: sub-transactions, direct deposits, transaction guards, account balance assertions, Leios certificates, pool BLS keys, the Dijkstra and Leios protocol parameters, and Plutus V4. The schema it adds is provisional and may be renamed, re-typed or dropped without the deprecation period the rest of the schema gets; the affected columns are marked in [doc/schema.md](doc/schema.md).
+- Experimental Leios support beyond the certificate itself: the voting committee of each epoch with its seat weights and voting keys (`leios_committee`), the certificate's signers resolved to pools (`leios_cert_signer`), the endorser-block references announcement a header makes (`block.eb_announcement_hash` and `eb_announcement_size`) and the size of the certified endorser block's transaction closure (`block.eb_closure_size`).
+- From Dijkstra on, `block.proto_major` and `proto_minor` no longer hold a protocol version. The Leios header replaces it with the highest major version the producer could hard fork into and a self-reported software tag (CIP-0203), which the node does not validate. The two columns store those values as they came.
 
 ## 13.9.0.1
 - Fix db-sync stalling near the tip. `addConstraintsIfNotExist` takes `ACCESS EXCLUSIVE` locks on `epoch_stake` and `reward`, which the near-tip migrations then wait for from their own connection, while the block transaction waits for those migrations to return. The block transaction is now committed before they run [#2195](https://github.com/IntersectMBO/cardano-db-sync/issues/2195).

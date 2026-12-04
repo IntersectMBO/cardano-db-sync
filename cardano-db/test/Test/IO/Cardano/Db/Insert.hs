@@ -273,6 +273,9 @@ blockZero slid =
     , blockOpCert = Nothing
     , blockOpCertCounter = Nothing
     , blockHasLeiosCert = False
+    , blockEbAnnouncementHash = Nothing
+    , blockEbAnnouncementSize = Nothing
+    , blockEbClosureSize = Nothing
     }
 
 blockOne :: SlotLeaderId -> Block
@@ -294,6 +297,9 @@ blockOne slid =
     , blockOpCert = Nothing
     , blockOpCertCounter = Nothing
     , blockHasLeiosCert = False
+    , blockEbAnnouncementHash = Nothing
+    , blockEbAnnouncementSize = Nothing
+    , blockEbClosureSize = Nothing
     }
 
 adaPotsZero :: BlockId -> AdaPots

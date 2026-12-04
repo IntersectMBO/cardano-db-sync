@@ -122,19 +122,28 @@ deleteTablesAfterBlockId txOutVariantType blkId mtxId minIdsW = do
       reverseIndexStmt = deleteWhereCount @SCB.ReverseIndex "block_id" ">=" blockIdEncoder
       epochParamStmt = deleteWhereCount @SCE.EpochParam "block_id" ">=" blockIdEncoder
       leiosCertStmt = deleteWhereCount @SCB.LeiosCert "block_id" ">=" blockIdEncoder
+      leiosCertSignerStmt = deleteWhereCount @SCB.LeiosCertSigner "block_id" ">=" blockIdEncoder
+      -- The committee is keyed to the epoch-boundary block that recorded it, so rolling
+      -- that block back takes the committee with it.
+      leiosCommitteeStmt = deleteWhereCount @SCB.LeiosCommittee "block_id" ">=" blockIdEncoder
 
-  (adaPotsCount, reverseIndexCount, epochParamCount, leiosCertCount) <- runSession mkDbCallStack $ HsqlSes.pipeline $ do
-    ada <- HsqlP.statement blkId adaPotsStmt
-    rev <- HsqlP.statement blkId reverseIndexStmt
-    epoch <- HsqlP.statement blkId epochParamStmt
-    leios <- HsqlP.statement blkId leiosCertStmt
-    pure (ada, rev, epoch, leios)
+  (adaPotsCount, reverseIndexCount, epochParamCount, leiosCertCount, leiosCertSignerCount, leiosCommitteeCount) <-
+    runSession mkDbCallStack $ HsqlSes.pipeline $ do
+      ada <- HsqlP.statement blkId adaPotsStmt
+      rev <- HsqlP.statement blkId reverseIndexStmt
+      epoch <- HsqlP.statement blkId epochParamStmt
+      leios <- HsqlP.statement blkId leiosCertStmt
+      leiosSigners <- HsqlP.statement blkId leiosCertSignerStmt
+      leiosCommittee <- HsqlP.statement blkId leiosCommitteeStmt
+      pure (ada, rev, epoch, leios, leiosSigners, leiosCommittee)
 
   let initialLogs =
         [ (tableName (Proxy @SCE.AdaPots), adaPotsCount)
         , (tableName (Proxy @SCB.ReverseIndex), reverseIndexCount)
         , (tableName (Proxy @SCE.EpochParam), epochParamCount)
         , (tableName (Proxy @SCB.LeiosCert), leiosCertCount)
+        , (tableName (Proxy @SCB.LeiosCertSigner), leiosCertSignerCount)
+        , (tableName (Proxy @SCB.LeiosCommittee), leiosCommitteeCount)
         ]
 
   -- Handle off-chain related deletions

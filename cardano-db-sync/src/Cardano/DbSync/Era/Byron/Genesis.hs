@@ -109,6 +109,9 @@ insertValidateByronGenesisDist syncEnv dbEnv (NetworkName networkName) cfg = do
                   , DB.blockOpCert = Nothing
                   , DB.blockOpCertCounter = Nothing
                   , DB.blockHasLeiosCert = False
+                  , DB.blockEbAnnouncementHash = Nothing
+                  , DB.blockEbAnnouncementSize = Nothing
+                  , DB.blockEbClosureSize = Nothing
                   }
           mapM_ (insertTxOutsByron syncEnv disInOut bid) $ genesisTxos cfg
           liftIO . logInfo tracer $
