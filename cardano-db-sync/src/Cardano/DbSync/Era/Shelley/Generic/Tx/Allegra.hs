@@ -35,6 +35,7 @@ import Cardano.DbSync.Era.Shelley.Generic.Util
 import Cardano.DbSync.Era.Shelley.Generic.Witness
 import Cardano.Ledger.Allegra.Core hiding (Tx, TxOut)
 import Cardano.Ledger.Allegra.Scripts
+import Cardano.Ledger.Allegra.Tx (unAllegraTx)
 import Cardano.Ledger.Allegra.TxAuxData
 import Cardano.Ledger.BaseTypes (StrictMaybe, strictMaybeToMaybe)
 import qualified Cardano.Ledger.Core as Core
@@ -52,7 +53,7 @@ fromAllegraTx (blkIndex, tx) =
     { txHash = txHashId tx
     , txLedgerTxId = mkTxId tx
     , txBlockIndex = blkIndex
-    , txCBOR = getTxCBOR tx
+    , txCBOR = getTxCBOR (unAllegraTx tx)
     , txSize = getTxSize tx
     , txValidContract = True
     , txInputs = mkTxIn txBody

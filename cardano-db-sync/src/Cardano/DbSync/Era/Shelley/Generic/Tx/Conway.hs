@@ -19,6 +19,7 @@ import qualified Cardano.Ledger.Alonzo.Tx as Alonzo
 import Cardano.Ledger.Babbage.Core as Core hiding (Tx, TxOut)
 import Cardano.Ledger.BaseTypes
 import Cardano.Ledger.Conway.Governance
+import Cardano.Ledger.Conway.Tx (unConwayTx)
 import Cardano.Ledger.Conway.TxBody
 import qualified Cardano.Ledger.Core as Core
 import Cardano.Ledger.TxIn
@@ -33,7 +34,7 @@ fromConwayTx ioExtraPlutus mprices (blkIndex, tx) =
     { txHash = txHashId tx
     , txLedgerTxId = mkTxId tx
     , txBlockIndex = blkIndex
-    , txCBOR = getTxCBOR tx
+    , txCBOR = getTxCBOR (unConwayTx tx)
     , txSize = getTxSize tx
     , txValidContract = isValid2
     , txInputs =

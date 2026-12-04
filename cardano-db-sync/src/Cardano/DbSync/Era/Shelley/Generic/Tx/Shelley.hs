@@ -26,7 +26,7 @@ module Cardano.DbSync.Era.Shelley.Generic.Tx.Shelley (
   txHashFromSafe,
 ) where
 
-import Cardano.Binary (serialize')
+import Cardano.Binary (ToCBOR, serialize')
 import qualified Cardano.Crypto.Hash as Crypto
 import Cardano.Db (ScriptType (..))
 import Cardano.DbSync.Era.Shelley.Generic.Metadata
@@ -40,6 +40,7 @@ import Cardano.Ledger.Coin (Coin (..))
 import qualified Cardano.Ledger.Core as Core
 import Cardano.Ledger.Hashes (SafeHash, ScriptHash (..))
 import Cardano.Ledger.Shelley.Scripts (MultiSig)
+import Cardano.Ledger.Shelley.Tx (unShelleyTx)
 import qualified Cardano.Ledger.Shelley.TxBody as Shelley
 import Cardano.Ledger.Shelley.TxCert
 import qualified Cardano.Ledger.TxIn as Ledger
@@ -57,7 +58,7 @@ fromShelleyTx (blkIndex, tx) =
     { txHash = txHashId tx
     , txLedgerTxId = mkTxId tx
     , txBlockIndex = blkIndex
-    , txCBOR = getTxCBOR tx
+    , txCBOR = getTxCBOR (unShelleyTx tx)
     , txSize = getTxSize tx
     , txValidContract = True
     , txInputs = mkTxIn txBody
@@ -146,7 +147,7 @@ txHashFromSafe = Crypto.hashToBytes . Core.extractHash
 getTxSize :: Core.EraTx era => Core.Tx l era -> Word64
 getTxSize tx = fromIntegral $ tx ^. Core.sizeTxF
 
-getTxCBOR :: (Core.EraTx era, Typeable l) => Core.Tx l era -> ByteString
+getTxCBOR :: ToCBOR tx => tx -> ByteString
 getTxCBOR = serialize'
 
 mkTxIn ::

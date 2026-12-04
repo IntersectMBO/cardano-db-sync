@@ -25,6 +25,7 @@ import Cardano.Ledger.Babbage.TxBody (BabbageTxOut)
 import Cardano.Ledger.BaseTypes
 import Cardano.Ledger.Conway.Governance
 import qualified Cardano.Ledger.Core as Core
+import Cardano.Ledger.Dijkstra.Tx (unDijkstraTx)
 import Cardano.Ledger.Dijkstra.TxBody
 import Cardano.Ledger.Mary.Value (MaryValue (..), MultiAsset (..))
 import qualified Cardano.Ledger.Plutus.Data as Alonzo
@@ -41,7 +42,7 @@ fromDijkstraTx ioExtraPlutus mprices (blkIndex, tx) =
     { txHash = txHashId tx
     , txLedgerTxId = mkTxId tx
     , txBlockIndex = blkIndex
-    , txCBOR = getTxCBOR tx
+    , txCBOR = getTxCBOR (unDijkstraTx tx)
     , txSize = getTxSize tx
     , txValidContract = isValid2
     , txInputs =
@@ -141,7 +142,7 @@ fromDijkstraSubTx ioExtraPlutus mprices blkIndex tx =
     { txHash = txHashId tx
     , txLedgerTxId = mkTxId tx
     , txBlockIndex = blkIndex
-    , txCBOR = getTxCBOR tx
+    , txCBOR = getTxCBOR (unDijkstraTx tx)
     , txSize = getTxSize tx
     , txValidContract = True
     , txInputs = Map.elems $ rmInps finalMaps

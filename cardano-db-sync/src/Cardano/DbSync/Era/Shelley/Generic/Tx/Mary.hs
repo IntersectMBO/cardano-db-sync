@@ -12,6 +12,7 @@ import Cardano.DbSync.Era.Shelley.Generic.Tx.Shelley
 import Cardano.DbSync.Era.Shelley.Generic.Tx.Types
 import Cardano.DbSync.Era.Shelley.Generic.Witness
 import qualified Cardano.Ledger.Core as Core
+import Cardano.Ledger.Mary (unMaryTx)
 import Cardano.Ledger.Mary.TxBody
 import Cardano.Ledger.Mary.Value (MaryValue (..), MultiAsset (..))
 import Cardano.Ledger.Shelley.TxOut
@@ -25,7 +26,7 @@ fromMaryTx (blkIndex, tx) =
     { txHash = txHashId tx
     , txLedgerTxId = mkTxId tx
     , txBlockIndex = blkIndex
-    , txCBOR = getTxCBOR tx
+    , txCBOR = getTxCBOR (unMaryTx tx)
     , txSize = getTxSize tx
     , txValidContract = True
     , txInputs = mkTxIn txBody

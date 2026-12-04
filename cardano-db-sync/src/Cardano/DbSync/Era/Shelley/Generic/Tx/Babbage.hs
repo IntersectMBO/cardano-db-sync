@@ -23,6 +23,7 @@ import Cardano.Ledger.Allegra.Scripts (Timelock)
 import qualified Cardano.Ledger.Alonzo.Scripts as Alonzo
 import qualified Cardano.Ledger.Alonzo.Tx as Alonzo
 import Cardano.Ledger.Babbage.Core as Core hiding (Tx, TxOut)
+import Cardano.Ledger.Babbage.Tx (unBabbageTx)
 import Cardano.Ledger.Babbage.TxBody (BabbageTxOut)
 import Cardano.Ledger.BaseTypes
 import qualified Cardano.Ledger.Core as Core
@@ -39,7 +40,7 @@ fromBabbageTx ioExtraPlutus mprices (blkIndex, tx) =
     { txHash = txHashId tx
     , txLedgerTxId = mkTxId tx
     , txBlockIndex = blkIndex
-    , txCBOR = getTxCBOR tx
+    , txCBOR = getTxCBOR (unBabbageTx tx)
     , txSize = getTxSize tx
     , txValidContract = isValid2
     , txInputs =
