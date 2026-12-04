@@ -25,7 +25,7 @@ import qualified Data.Vector.Strict as VS
 
 import Cardano.BM.Trace (Trace, logDebug, logInfo)
 import Cardano.Binary (serialize')
-import Cardano.Crypto.DSIGN (rawSerialiseVerKeyDSIGN)
+import Cardano.Binary.FixedSizeCodec (rawEncodeFixedSized)
 import Cardano.Crypto.Leios (BitField (..), LeiosCert (..), LeiosSeat (..), leiosCommitteeSeats, leiosSignatureToBytes)
 import Cardano.Ledger.BaseTypes
 import qualified Cardano.Ledger.BaseTypes as Ledger
@@ -311,7 +311,7 @@ insertLeiosCommittee syncEnv blkId epochNo newLedger = do
                     , DB.leiosCommitteeWeight = fromRational (seatWeight lseat)
                     , -- The honoured voting key of the seat (Nothing when the pool is seated
                       -- keyless: no key, aged-out key, or a proof of possession that failed).
-                      DB.leiosCommitteeBlsVkey = rawSerialiseVerKeyDSIGN <$> strictMaybeToMaybe (seatVKey lseat)
+                      DB.leiosCommitteeBlsVkey = rawEncodeFixedSized <$> strictMaybeToMaybe (seatVKey lseat)
                     , DB.leiosCommitteeProvisional = prov
                     }
 

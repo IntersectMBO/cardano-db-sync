@@ -16,7 +16,7 @@ module Cardano.DbSync.Era.Universal.Insert.Pool (
   insertPoolCert,
 ) where
 
-import Cardano.Crypto.DSIGN (rawSerialisePossessionProofDSIGN, rawSerialiseVerKeyDSIGN)
+import Cardano.Binary.FixedSizeCodec (rawEncodeFixedSized)
 import Cardano.Crypto.Hash (hashToBytes)
 import Cardano.Db (PoolUrl (..))
 import qualified Cardano.Db as DB
@@ -68,11 +68,9 @@ insertPoolRegister syncEnv isMember mdeposits network (EpochNo epoch) blkId txId
       deposit = if isRegistration then Generic.coinToDbLovelace . Generic.poolDeposit <$> mdeposits else Nothing
       -- Leios (Dijkstra): optional BLS12-381 key registered alongside VRF/KES. Nothing on
       -- earlier eras and on Dijkstra registrations that omit it.
-      -- w36 renamed LeiosKey -> BlsKey; blsPubKey/blsPossessionProof now hold the
-      -- DSIGN types directly (the LeiosPubKey/LeiosPossessionProof newtypes are gone).
       mLeiosKey = strictMaybeToMaybe $ PoolP.sppBlsKey params
-      leiosVkey = rawSerialiseVerKeyDSIGN . PoolP.blsPubKey <$> mLeiosKey
-      leiosPop = rawSerialisePossessionProofDSIGN . PoolP.blsPossessionProof <$> mLeiosKey
+      leiosVkey = rawEncodeFixedSized . PoolP.blsPubKey <$> mLeiosKey
+      leiosPop = rawEncodeFixedSized . PoolP.blsPossessionProof <$> mLeiosKey
 
   saId <- queryOrInsertRewardAccount syncEnv UpdateCache (adjustNetworkTag $ PoolP.sppAccountAddress params)
   poolUpdateId <-
