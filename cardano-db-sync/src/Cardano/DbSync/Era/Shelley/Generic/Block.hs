@@ -21,6 +21,8 @@ module Cardano.DbSync.Era.Shelley.Generic.Block (
   blockPrevHash,
   blockProtoVersionTPraos,
   blockProtoVersionPraos,
+  blockProtoVersionLeios,
+  BlockProtoVersion (..),
 ) where
 
 import Cardano.Binary.FixedSizeCodec (rawEncodeFixedSized)
@@ -38,6 +40,7 @@ import qualified Cardano.Ledger.Core as Ledger
 import Cardano.Ledger.Keys (KeyHash, KeyRole (..), hashKey)
 import Cardano.Prelude
 import Cardano.Protocol.Crypto (Crypto, StandardCrypto, VRF)
+import qualified Cardano.Protocol.Leios.BlockHeader as Leios
 import qualified Cardano.Protocol.Praos.BlockHeader as Praos
 import qualified Cardano.Protocol.TPraos.BlockHeader as TPraos
 import qualified Cardano.Protocol.TPraos.OCert as TPraos
@@ -53,10 +56,20 @@ import Ouroboros.Consensus.Cardano.Block (
   ShelleyEra,
  )
 import Ouroboros.Consensus.Protocol.Praos (Praos)
+import Ouroboros.Consensus.Protocol.Praos2 (Praos2)
 import Ouroboros.Consensus.Shelley.Ledger.Block (ShelleyBlock)
 import qualified Ouroboros.Consensus.Shelley.Ledger.Block as Consensus
 import Ouroboros.Consensus.Shelley.Protocol.Abstract
 import Ouroboros.Network.Block (BlockNo (..))
+
+-- | The version the producer stamped in the header. Up to Conway it is the ledger's
+-- 'ProtVer'. From Dijkstra on the header carries 'BlockHeaderVersionInfo' instead: same
+-- wire format, but neither field is validated and neither is a protocol version. Its major
+-- is the highest the producer could hard fork into and its minor a self-reported software
+-- tag (CIP-0203).
+data BlockProtoVersion
+  = BlockProtoVer !Ledger.ProtVer
+  | BlockVersionInfo !Ledger.BlockHeaderVersionInfo
 
 data Block = Block
   { blkEra :: !BlockEra
@@ -66,7 +79,7 @@ data Block = Block
   , blkSlotNo :: !SlotNo
   , blkBlockNo :: !BlockNo
   , blkSize :: !Word64
-  , blkProto :: !Ledger.ProtVer
+  , blkProto :: !BlockProtoVersion
   , blkVrfKey :: !Text
   , blkOpCert :: !ByteString
   , blkOpCertCounter :: !Word64
@@ -83,7 +96,7 @@ fromAllegraBlock blk =
     , blkSlotNo = slotNumber blk
     , blkBlockNo = blockNumber blk
     , blkSize = blockSize blk
-    , blkProto = blockProtoVersionTPraos blk
+    , blkProto = BlockProtoVer (blockProtoVersionTPraos blk)
     , blkVrfKey = blockVrfKeyView $ blockVrfVkTPraos blk
     , blkOpCert = blockOpCertKeyTPraos blk
     , blkOpCertCounter = blockOpCertCounterTPraos blk
@@ -100,7 +113,7 @@ fromShelleyBlock blk =
     , blkSlotNo = slotNumber blk
     , blkBlockNo = blockNumber blk
     , blkSize = blockSize blk
-    , blkProto = blockProtoVersionTPraos blk
+    , blkProto = BlockProtoVer (blockProtoVersionTPraos blk)
     , blkVrfKey = blockVrfKeyView $ blockVrfVkTPraos blk
     , blkOpCert = blockOpCertKeyTPraos blk
     , blkOpCertCounter = blockOpCertCounterTPraos blk
@@ -117,7 +130,7 @@ fromMaryBlock blk =
     , blkSlotNo = slotNumber blk
     , blkBlockNo = blockNumber blk
     , blkSize = blockSize blk
-    , blkProto = blockProtoVersionTPraos blk
+    , blkProto = BlockProtoVer (blockProtoVersionTPraos blk)
     , blkVrfKey = blockVrfKeyView $ blockVrfVkTPraos blk
     , blkOpCert = blockOpCertKeyTPraos blk
     , blkOpCertCounter = blockOpCertCounterTPraos blk
@@ -134,7 +147,7 @@ fromAlonzoBlock iope mprices blk =
     , blkSlotNo = slotNumber blk
     , blkBlockNo = blockNumber blk
     , blkSize = blockSize blk
-    , blkProto = blockProtoVersionTPraos blk
+    , blkProto = BlockProtoVer (blockProtoVersionTPraos blk)
     , blkVrfKey = blockVrfKeyView $ blockVrfVkTPraos blk
     , blkOpCert = blockOpCertKeyTPraos blk
     , blkOpCertCounter = blockOpCertCounterTPraos blk
@@ -151,7 +164,7 @@ fromBabbageBlock iope mprices blk =
     , blkSlotNo = slotNumber blk
     , blkBlockNo = blockNumber blk
     , blkSize = blockSize blk
-    , blkProto = blockProtoVersionPraos blk
+    , blkProto = BlockProtoVer (blockProtoVersionPraos blk)
     , blkVrfKey = blockVrfKeyView $ blockVrfVkPraos blk
     , blkOpCert = blockOpCertKeyPraos blk
     , blkOpCertCounter = blockOpCertCounterPraos blk
@@ -168,14 +181,14 @@ fromConwayBlock iope mprices blk =
     , blkSlotNo = slotNumber blk
     , blkBlockNo = blockNumber blk
     , blkSize = blockSize blk
-    , blkProto = blockProtoVersionPraos blk
+    , blkProto = BlockProtoVer (blockProtoVersionPraos blk)
     , blkVrfKey = blockVrfKeyView $ blockVrfVkPraos blk
     , blkOpCert = blockOpCertKeyPraos blk
     , blkOpCertCounter = blockOpCertCounterPraos blk
     , blkTxs = map (fromConwayTx iope mprices) (getTxs blk)
     }
 
-fromDijkstraBlock :: Bool -> Maybe Prices -> ShelleyBlock (PraosStandard StandardCrypto) DijkstraEra -> Block
+fromDijkstraBlock :: Bool -> Maybe Prices -> ShelleyBlock (Praos2 StandardCrypto) DijkstraEra -> Block
 fromDijkstraBlock iope mprices blk =
   Block
     { blkEra = Dijkstra
@@ -185,10 +198,10 @@ fromDijkstraBlock iope mprices blk =
     , blkSlotNo = slotNumber blk
     , blkBlockNo = blockNumber blk
     , blkSize = blockSize blk
-    , blkProto = blockProtoVersionPraos blk
-    , blkVrfKey = blockVrfKeyView $ blockVrfVkPraos blk
-    , blkOpCert = blockOpCertKeyPraos blk
-    , blkOpCertCounter = blockOpCertCounterPraos blk
+    , blkProto = BlockVersionInfo (blockProtoVersionLeios blk)
+    , blkVrfKey = blockVrfKeyView $ blockVrfVkLeios blk
+    , blkOpCert = blockOpCertKeyLeios blk
+    , blkOpCertCounter = blockOpCertCounterLeios blk
     , blkTxs = map (fromDijkstraTx iope mprices) (getTxs blk)
     }
 
@@ -238,6 +251,21 @@ blockProtoVersionTPraos = TPraos.bprotver . TPraos.bhbody . blockHeader
 
 blockProtoVersionPraos :: ShelleyBlock (PraosStandard StandardCrypto) era -> Ledger.ProtVer
 blockProtoVersionPraos = Praos.hbProtVer . getHeaderBodyPraos . blockHeader
+
+blockProtoVersionLeios :: ShelleyBlock (Praos2 StandardCrypto) era -> Ledger.BlockHeaderVersionInfo
+blockProtoVersionLeios = Leios.hbVersionInfo . Leios.headerBody . blockHeader
+
+blockOpCertLeios :: ShelleyBlock (Praos2 StandardCrypto) era -> TPraos.OCert StandardCrypto
+blockOpCertLeios = Leios.hbOCert . Leios.headerBody . blockHeader
+
+blockOpCertKeyLeios :: ShelleyBlock (Praos2 StandardCrypto) era -> ByteString
+blockOpCertKeyLeios = rawEncodeFixedSized . TPraos.ocertVkHot . blockOpCertLeios
+
+blockOpCertCounterLeios :: ShelleyBlock (Praos2 StandardCrypto) era -> Word64
+blockOpCertCounterLeios = TPraos.ocertN . blockOpCertLeios
+
+blockVrfVkLeios :: ShelleyBlock (Praos2 StandardCrypto) era -> VerKeyVRF (VRF StandardCrypto)
+blockVrfVkLeios = Leios.hbVrfVk . Leios.headerBody . blockHeader
 
 blockSize :: ProtocolHeaderSupportsEnvelope p => ShelleyBlock p era -> Word64
 blockSize = fromIntegral . pHeaderBlockSize . blockHeader

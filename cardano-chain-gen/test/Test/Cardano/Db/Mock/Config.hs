@@ -315,6 +315,7 @@ mkShelleyCredentials bulkFile = do
         , shelleyVRFFile = Nothing
         , shelleyCertFile = Nothing
         , shelleyBulkCredsFile = Just bulkFile
+        , shelleyBLSFile = Nothing
         }
 
 -- | staticDir can be shared by tests running in parallel. mutableDir not.

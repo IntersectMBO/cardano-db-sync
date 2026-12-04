@@ -414,19 +414,23 @@ forgeNextLeaders interpreter txes possibleLeaders = do
 
           validatedTxs <- throwLeftIO $ traverse (mkValidated cfg stowedSt currentSlot) txes
 
+          -- The mock chain forges no endorser block, so the ranking block is all of it.
           !blk <-
-            Block.forgeBlock
-              blockForging
-              Block.ForgeBlockArgs
-                { Block.fbConfig = cfg
-                , Block.fbCurrentBlockNo = istNextBlockNo interState
-                , Block.fbCurrentSlotNo = currentSlot
-                , -- db-sync's mock chain never produces Peras certificates.
-                  Block.fbPerasCert = Nothing
-                , Block.fbCurrentTickedLedgerState = forgetLedgerTables tickedLedgerSt
-                , Block.fbTxs = validatedTxs
-                , Block.fbIsLeader = proof
-                }
+            Block.rankingBlock
+              <$> Block.forgeBlock
+                blockForging
+                Block.ForgeBlockArgs
+                  { Block.fbConfig = cfg
+                  , Block.fbCurrentBlockNo = istNextBlockNo interState
+                  , Block.fbCurrentSlotNo = currentSlot
+                  , -- db-sync's mock chain never produces Peras certificates.
+                    Block.fbPerasCert = Nothing
+                  , Block.fbCurrentTickedLedgerState = forgetLedgerTables tickedLedgerSt
+                  , Block.fbTxs = validatedTxs
+                  , Block.fbEbTxs = []
+                  , Block.fbIsLeader = proof
+                  , Block.fbLeiosCert = Nothing
+                  }
 
           (blk,) <$> throwLeftIO (addOrValidateSlot interpreter (istFingerprint interState) blk)
 

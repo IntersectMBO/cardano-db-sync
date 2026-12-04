@@ -3,11 +3,11 @@
     "CHaP": {
       "flake": false,
       "locked": {
-        "lastModified": 1797791083,
-        "narHash": "sha256-JFlfEABY9ZntHfTng784cC04acEvitKh3c3aAkmNdEc=",
+        "lastModified": 1796385600,
+        "narHash": "sha256-WkcxRaL20n5RiKZX06pr90RzwaX0ydWxiRcp8tOGiM4=",
         "owner": "IntersectMBO",
         "repo": "cardano-haskell-packages",
-        "rev": "33feb8c98b94c1de98a2f53e0ecd5840a64f271c",
+        "rev": "3ebbe1f06cd39cdf5d9b389a100da935c775549c",
         "type": "github"
       },
       "original": {

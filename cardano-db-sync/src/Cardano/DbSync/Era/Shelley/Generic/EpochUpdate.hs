@@ -65,5 +65,5 @@ extractEpochNonce extLedgerState =
     extractNonce =
       Shelley.ticknStateEpochNonce . Shelley.csTickn . Consensus.tpraosStateChainDepState
 
-    extractNoncePraos :: Consensus.PraosState -> Ledger.Nonce
+    extractNoncePraos :: Consensus.PolyPraosState proto -> Ledger.Nonce
     extractNoncePraos = praosStateEpochNonce

@@ -1,8 +1,10 @@
 {-# LANGUAGE CPP #-}
 {-# LANGUAGE DataKinds #-}
+{-# LANGUAGE FlexibleContexts #-}
 {-# LANGUAGE GADTs #-}
 {-# LANGUAGE RankNTypes #-}
 {-# LANGUAGE ScopedTypeVariables #-}
+{-# LANGUAGE TypeApplications #-}
 {-# LANGUAGE TypeOperators #-}
 {-# LANGUAGE NoImplicitPrelude #-}
 
@@ -26,7 +28,6 @@ module Cardano.DbSync.Era.Shelley.Generic.Tx.Shelley (
   txHashFromSafe,
 ) where
 
-import Cardano.Binary (serialize')
 import qualified Cardano.Crypto.Hash as Crypto
 import Cardano.Db (ScriptType (..))
 import Cardano.DbSync.Era.Shelley.Generic.Metadata
@@ -36,9 +37,11 @@ import Cardano.DbSync.Era.Shelley.Generic.Tx.Types
 import Cardano.DbSync.Era.Shelley.Generic.Util
 import Cardano.DbSync.Era.Shelley.Generic.Witness
 import Cardano.Ledger.BaseTypes (TxIx (..), strictMaybeToMaybe)
+import Cardano.Ledger.Binary.Encoding (EncCBOR, serialize')
 import Cardano.Ledger.Coin (Coin (..))
 import qualified Cardano.Ledger.Core as Core
 import Cardano.Ledger.Hashes (SafeHash, ScriptHash (..))
+import Cardano.Ledger.MempoolTx.Internal (MempoolTx (UnsafeMkMempoolTx))
 import Cardano.Ledger.Shelley.Scripts (MultiSig)
 import qualified Cardano.Ledger.Shelley.TxBody as Shelley
 import Cardano.Ledger.Shelley.TxCert
@@ -145,8 +148,15 @@ txHashFromSafe = Crypto.hashToBytes . Core.extractHash
 getTxSize :: Core.EraTx era => Core.Tx l era -> Word64
 getTxSize tx = fromIntegral $ tx ^. Core.sizeTxF
 
-getTxCBOR :: (Core.EraTx era, Typeable l) => Core.Tx l era -> ByteString
-getTxCBOR = serialize'
+-- | The ledger gives no block-format codec for a pre-Dijkstra transaction, only the mempool
+-- one, and there the two encodings are the same bytes. Dijkstra's are not: it omits the
+-- phase-2 validity flag from the mempool format, so it encodes its own (see Tx/Dijkstra.hs).
+getTxCBOR ::
+  forall era.
+  (Core.Era era, EncCBOR (MempoolTx era)) =>
+  Core.Tx Core.TopTx era ->
+  ByteString
+getTxCBOR = serialize' (Core.eraProtVerLow @era) . UnsafeMkMempoolTx
 
 mkTxIn ::
   Core.EraTxBody era =>
