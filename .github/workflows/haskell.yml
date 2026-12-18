@@ -38,7 +38,7 @@ jobs:
 
     steps:
       - name: Checkout code
-        uses: actions/checkout@v3
+        uses: actions/checkout@v3.7.0
         with:
           persist-credentials: false
       - name: Install GHC and Cabal
@@ -61,7 +61,7 @@ jobs:
           echo "NIX_LDFLAGS=$NIX_LDFLAGS" >> $GITHUB_ENV
           echo "LD_LIBRARY_PATH=$(echo $NIX_LDFLAGS | tr ' ' '\n' | grep '^-L' | sed 's/^-L//' | tr '\n' ':')" >> $GITHUB_ENV
       - name: cache cabal
-        uses: actions/cache@v3
+        uses: actions/cache@v3.5.0
         with:
           path: |
             ~/.cabal-devx/packages
