@@ -259,6 +259,18 @@ release a patched version to the `Cardano Haskell Package repository
 <cardano-haskell-packages_>`_, which allows us to remove the
 ``source-repository-package`` stanza.  See the README for instructions.
 
+GitHub Actions
+--------------
+
+The workflow actions are locked in ``.github/workflows/actions.lock``. After adding a
+workflow or changing a ``uses:`` line, regenerate it with the `gh actions-lock
+<gh-actions-lock_>`_ extension and commit it with the change::
+
+  gh extension install github/gh-actions-lock
+  gh actions-lock
+
+``gh actions-lock --relock`` moves ``devx@latest`` and the other refs to their current commits.
+
 Releasing a New Version
 =======================
 
@@ -276,3 +288,4 @@ See `<doc/release-process.md>`__
 .. _issues: https://github.com/IntersectMBO/cardano-db-sync/issues
 .. _CODEOWNERS: https://github.com/IntersectMBO/cardano-db-sync/blob/master/CODEOWNERS
 .. _cardano-haskell-packages: https://github.com/IntersectMBO/cardano-haskell-packages
+.. _gh-actions-lock: https://docs.github.com/en/actions/how-tos/secure-your-work/lock-workflow-dependencies
