@@ -7,6 +7,9 @@ on:
     # Everyday at 4:00 AM UTC
     - cron: "0 4 * * *"
 
+permissions:
+  contents: read
+
 jobs:
   build:
     name: build
