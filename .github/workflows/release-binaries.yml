@@ -6,10 +6,16 @@ on:
       - published
   workflow_dispatch: {}
 
+permissions:
+  contents: read
+
 jobs:
   linux:
     name: "Add binary distribution"
     runs-on: ubuntu-latest
+    permissions:
+      # action-gh-release uploads the archives to the release
+      contents: write
     steps:
       - name: Install Nix with good defaults
         uses: input-output-hk/install-nix-action@v31.10.6
@@ -23,7 +29,9 @@ jobs:
           nix_path: nixpkgs=channel:nixos-unstable
 
       - name: Checkout repository
-        uses: actions/checkout@v3
+        uses: actions/checkout@v3.7.0
+        with:
+          persist-credentials: false
 
       - name: Download archives from cache
         run: |
@@ -61,7 +69,7 @@ jobs:
 
       - name: Upload build artifacts
         if: github.event_name == 'workflow_dispatch'
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v4.6.2
         with:
           name: binary-dist
           path: assets/*.tar.gz

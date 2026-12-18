@@ -3,6 +3,9 @@ name: Check git dependencies
 on:
   push:
 
+permissions:
+  contents: read
+
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -13,7 +16,9 @@ jobs:
 
     steps:
 
-    - uses: actions/checkout@v2
+    - uses: actions/checkout@v2.8.0
+      with:
+        persist-credentials: false
 
     - name: Check git dependencies
       run: |
