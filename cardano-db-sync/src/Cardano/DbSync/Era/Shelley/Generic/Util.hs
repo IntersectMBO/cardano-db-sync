@@ -45,14 +45,13 @@ import Cardano.Ledger.Conway.Governance
 import qualified Cardano.Ledger.Credential as Ledger
 import Cardano.Ledger.Hashes (SafeHash, ScriptHash (..), extractHash)
 import qualified Cardano.Ledger.Keys as Ledger
-import Cardano.Ledger.Mary.Value (AssetName (..))
+import Cardano.Ledger.Mary.Value (AssetName, assetNameToByteString)
 import Cardano.Ledger.TxIn
 import Cardano.Prelude
 import qualified Data.Binary.Put as Binary
 import qualified Data.ByteString.Base16 as Base16
 import qualified Data.ByteString.Char8 as BS
 import qualified Data.ByteString.Lazy.Char8 as LBS
-import qualified Data.ByteString.Short as SBS
 import qualified Data.Text.Encoding as Text
 
 annotateStakingCred :: Ledger.Network -> Ledger.Credential Ledger.Staking -> Ledger.AccountAddress
@@ -132,7 +131,7 @@ unTxHash :: TxId -> ByteString
 unTxHash (TxId txid) = Crypto.hashToBytes $ extractHash txid
 
 unAssetName :: AssetName -> ByteString
-unAssetName = SBS.fromShort . assetNameBytes
+unAssetName = assetNameToByteString
 
 dataHashToBytes :: DataHash -> ByteString
 dataHashToBytes = Crypto.hashToBytes . extractHash
