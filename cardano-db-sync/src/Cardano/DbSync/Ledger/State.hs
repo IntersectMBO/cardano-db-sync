@@ -51,7 +51,6 @@ import qualified Cardano.Ledger.Alonzo.PParams as Alonzo
 import Cardano.Ledger.Alonzo.Scripts
 import Cardano.Ledger.BaseTypes (StrictMaybe)
 import qualified Cardano.Ledger.BaseTypes as Ledger
-import Cardano.Ledger.Binary.Encoding (serialize')
 import qualified Cardano.Ledger.Block as LedgerBlock
 import Cardano.Ledger.Coin
 import Cardano.Ledger.Conway.Core as Shelley
@@ -652,8 +651,6 @@ reapplyWithLeiosClosure ::
 reapplyWithLeiosClosure cfg readTables block st =
   case blockLeiosCert block of
     Nothing -> pure . Right $ tickThenReapply block st
-    -- The ChainSync server falls back to the bare block when it cannot resolve
-    -- the closure; applying that would silently drop the EB's txs.
     Just _ -> case (ledgerAnnouncedLeiosPoint (ledgerState st), inlinedEndorserBlock block) of
       -- Unreachable on a valid chain: BBODY rejects a certificate with no
       -- announcement pending. Kept because this is the reapply path, where that
@@ -662,8 +659,8 @@ reapplyWithLeiosClosure cfg readTables block st =
       (Nothing, _) ->
         pure . Left . SNErrLedgerState $
           "Certifying block with no endorser block announced: " <> blockHashStr
-      -- The ChainSync server falls back to the bare block when it cannot
-      -- resolve the closure; applying that would silently drop the EB's txs.
+      -- The ChainSync server disconnects rather than send a certifying block
+      -- without its closure, but applying one would silently drop the EB's txs.
       (_, Nothing) ->
         pure . Left . SNErrLedgerState $ "Certifying block without its EB closure: " <> blockHashStr
       -- The references are derived from the inlined transactions, so they agree
@@ -715,7 +712,9 @@ inlinedEndorserBlock block = case block of
   _ -> Nothing
   where
     dijkstraTxBytes blk =
-      map (serialize' (LedgerCore.eraProtVerLow @DijkstraEra))
+      -- The bytes as they were diffused, not a re-encoding: the EB's references
+      -- hash exactly these, and consensus takes them the same way.
+      map LedgerCore.originalBytes
         . toList
         $ LedgerBlock.blockBody (shelleyBlockRaw blk) ^. LedgerCore.txSeqBlockBodyL
 
