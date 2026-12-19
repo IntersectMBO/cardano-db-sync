@@ -676,7 +676,7 @@ reapplyWithLeiosClosure cfg readTables block st =
           Left err ->
             pure . Left . SNErrLedgerState $
               "applyEndorserBlock failed for certifying block " <> blockHashStr <> ": " <> show err
-          Right closureDiff ->
+          Right (closureDiff, _txsTotals) ->
             -- The block as it is on the chain: a certifying block carries no
             -- transactions of its own, so reapply it with the body emptied.
             case inlineEndorserBlockTxs emptyClosure block of

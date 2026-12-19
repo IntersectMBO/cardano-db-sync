@@ -39,6 +39,7 @@ import Cardano.Prelude
 import qualified Data.Aeson as Aeson
 import qualified Data.ByteString.Lazy.Char8 as LBS
 import qualified Data.ByteString.Short as SBS
+import Data.MemPack.Buffer (byteArrayToShortByteString)
 import qualified Data.Map.Strict as Map
 import Lens.Micro
 import Ouroboros.Consensus.Cardano.Block (DijkstraEra)
@@ -327,7 +328,7 @@ mkDijkstraTxScript (hsh, script) =
       case script of
         Alonzo.NativeScript {} -> Nothing
         Alonzo.PlutusScript ps ->
-          Just $ fromIntegral $ SBS.length $ Alonzo.unPlutusBinary $ Alonzo.plutusScriptBinary ps
+          Just $ fromIntegral $ SBS.length $ byteArrayToShortByteString $ Alonzo.unPlutusBinary $ Alonzo.plutusScriptBinary ps
 
     -- As in every earlier era, a native script is stored as JSON and a Plutus script as
     -- CBOR. A Dijkstra native script is a timelock extended with the guard requirement,

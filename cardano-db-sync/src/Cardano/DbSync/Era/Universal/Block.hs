@@ -353,7 +353,7 @@ committeeOrderNext :: CardanoLedgerState -> Maybe [(PoolKeyHash, LeiosSeat)]
 committeeOrderNext =
   committeeOrderFrom $ \ss ->
     let markSnap = ss ^. LState.ssStakeMarkL
-     in (markSnap ^. LState.msLeiosCommitteeG, markSnap ^. LState.msSnapShotL)
+     in (LState.msLeiosCommittee markSnap, markSnap ^. LState.msSnapShotL)
 
 -- | Pair each committee seat with the pool holding it, in seat order. A 'LeiosSeat' carries
 -- the weight and the voting key but not the pool, so the pool is recovered by re-running

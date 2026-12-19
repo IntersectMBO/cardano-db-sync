@@ -59,6 +59,7 @@ import Cardano.Prelude
 import qualified Data.Aeson as Aeson
 import qualified Data.ByteString.Lazy.Char8 as LBS
 import qualified Data.ByteString.Short as SBS
+import Data.MemPack.Buffer (byteArrayToShortByteString)
 import qualified Data.Map.Strict as Map
 import qualified Data.Maybe.Strict as Strict
 import qualified Data.Set as Set
@@ -348,7 +349,7 @@ getPlutusScriptSize script =
   case script of
     Alonzo.NativeScript {} -> Nothing
     Alonzo.PlutusScript ps ->
-      Just $ fromIntegral $ SBS.length $ unPlutusBinary $ Alonzo.plutusScriptBinary ps
+      Just $ fromIntegral $ SBS.length $ byteArrayToShortByteString $ unPlutusBinary $ Alonzo.plutusScriptBinary ps
 
 txDataWitness ::
   (Alonzo.AlonzoEraScript era, Core.TxWits era ~ Alonzo.AlonzoTxWits era, Core.EraTx era) =>

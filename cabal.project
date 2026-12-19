@@ -10,8 +10,8 @@ repository cardano-haskell-packages
     d4a35cd3121aa00d18544bb0ac01c3e1691d618f462c46129271bccf39f7e8ee
 
 index-state:
-  , hackage.haskell.org 2026-09-29T11:48:37Z
-  , cardano-haskell-packages 2026-12-01T19:19:30Z
+  , hackage.haskell.org 2026-12-17T08:38:45Z
+  , cardano-haskell-packages 2026-12-17T00:55:19Z
 -- No `active-repositories` override: cardano-ledger-core needs cuddle >= 1.8, which
 -- only Hackage has, and overriding with CHaP hides it. cardano-node does the same.
 
@@ -82,6 +82,11 @@ constraints:
   -- crypton 2.2.1 doesn't build on macOS, see:
   -- https://hackage.haskell.org/package/crypton-2.2.2/changelog
   , any.crypton < 2.1.2 || >= 2.2.2
+  -- ghc-paths 0.1.0.13 switched to build-type: Hooks, which haskell.nix builds
+  -- as a plain Setup.hs (as in the node's cabal.project).
+  , any.ghc-paths < 0.1.0.13
+  -- The solver otherwise falls back to ip 0.6.0, which no longer builds.
+  , any.ip >= 1.7
 
 -- rc-2026w49: mirrors the node's own allow-newer. cardano-api and cardano-cli bound the
 -- ledger and cardano-crypto-class below the leios-main branches, so they are let through
@@ -94,6 +99,9 @@ allow-newer:
     , cardano-config:*
     , cardano-keys:*
     , kes-agent:cardano-crypto-class
+    -- Until ekg-forward is revised for the ouroboros-network 3.0.0.0 release.
+    , ekg-forward:network-mux
+    , ekg-forward:ouroboros-network
 
 allow-older: *:ouroboros-consensus
 
@@ -102,15 +110,15 @@ allow-older: *:ouroboros-consensus
 -- --------------------------- 8< --------------------------
 -- Please do not put any `source-repository-package` clause above this line.
 
--- rc-2026w49 (Musashi): the `leios-main` branch of each repository. Tags and hashes are
--- copied from the node's own cabal.project at its pinned commit, so this plan cannot skew
--- from the one the release was built with. The node pins an older cardano-ledger and a
--- different ouroboros-network than those branches' heads; follow the node, not the heads.
+-- rc-2026w51 (Musashi respin): the node 11.3 release branch with the Leios work on top.
+-- Tags and hashes are copied from the node's own cabal.project at its pinned commit, so
+-- this plan cannot skew from the one the release was built with. The node takes
+-- cardano-base from CHaP; it is pinned here at the commit its consensus and ledger pin.
 source-repository-package
   type: git
   location: https://github.com/IntersectMBO/cardano-base
-  tag: 3446787a29853c81fab4ae85e24d4beb71607aae
-  --sha256: sha256-SBVaQNv9rX08eLQcKyycTekDHs1OqNgQp+u63VQd+K0=
+  tag: 8fc9b8199ce6f7c480a33bad973f8bde1d34ab28
+  --sha256: sha256-Xmsk+N+HmDaKVXPvlLwwXpj5NUa5gkSCs/3Qb9D+YjI=
   subdir:
     cardano-base
     cardano-binary
@@ -123,16 +131,16 @@ source-repository-package
 source-repository-package
   type: git
   location: https://github.com/IntersectMBO/cardano-keys
-  tag: 6100179aa4851f5a602bfba540fb129766316d07
-  --sha256: sha256-Kk/YYR7WG4jbubJOimkR1id5gsMz4Uih6zjy19fn36s=
+  tag: 112953f2468104dbdaaf18b6e26725e96a703d35
+  --sha256: sha256-Hbss8IDa9PlE6gyH1R3WcHFtYAol39ZwkfGZHfC2nlo=
   subdir:
     cardano-keys
 
 source-repository-package
   type: git
   location: https://github.com/IntersectMBO/cardano-node
-  tag: 2d43d1c55d653dcdea665f638d24bc5a5349391a
-  --sha256: sha256-JxQTS5f01WFBf4kEYTMoiju9SBXQls7ThH+Z1dgW6NI=
+  tag: 644be6202a64dda12d2d622b90a712af0aeccc6d
+  --sha256: sha256-TRbP/UOtUXzYS287XMW9eeQdoSt9Z0z1nKPD/5jjiYc=
   subdir:
     cardano-node
     trace-forward
@@ -140,14 +148,14 @@ source-repository-package
 source-repository-package
   type: git
   location: https://github.com/IntersectMBO/ouroboros-consensus
-  tag: d6856cd1ef9bf303cd73798f5aff6032f555c5d6
-  --sha256: sha256-+yaqE+2L1l0bomW8+yix4rJ9OyJYJ/wDuo+Dxa859Pw=
+  tag: ee9649b0d1e10ad522f925ea2f7ec4150e454e88
+  --sha256: sha256-0OxreK4Yk6qKEAOgf0oH2c+UwiU0jdxWdf+G3TXPPUk=
 
 source-repository-package
   type: git
   location: https://github.com/IntersectMBO/cardano-ledger
-  tag: 7e72138b4b4979d6b3159ea5c3adcd2c290f9e7f
-  --sha256: sha256-klL0aCRzCxdnj+TClX52PoA+ycbvEo76QglYzzYw7zg=
+  tag: 8261c3ff482d0c081d332144a2f8d90ddda480d1
+  --sha256: sha256-Mz1zJUvKqo7tN5RazK+FKE5g2IEYjWbDehfFeD0dXJg=
   subdir:
     libs/cardano-data
     libs/cardano-ledger-api
@@ -172,8 +180,8 @@ source-repository-package
 source-repository-package
   type: git
   location: https://github.com/IntersectMBO/ouroboros-network
-  tag: 7732e7ec55aebe14248b4958fd58050a7d723d71
-  --sha256: sha256-cPrAnoLH9AQ8ZJxCjnnsLFxGM61LYL58Ax/vPCvP9Cc=
+  tag: b658ab887dc2f852b71521b53a3aa92d2c8ff3b6
+  --sha256: sha256-oS+YTgjdO9mSPzIuhCJHSEA4NT1FvkmS82cbUlG9lA4=
   subdir:
     network-mux
     ouroboros-network
@@ -182,8 +190,8 @@ source-repository-package
 source-repository-package
   type: git
   location: https://github.com/IntersectMBO/cardano-api
-  tag: 5b62931875b746fc0bf2e3be121677ff54393f13
-  --sha256: sha256-EznuyvBw7PV8Z2H1jEA3TN1VEki/sps7Etsca7RI8wA=
+  tag: 3332c734b3e8d185e52bf0299c7395a0d675bf9d
+  --sha256: sha256-4Cu6UoYdLXxSK85V8Bsc58Xw1FJzyDtSVOq3STpx420=
   subdir:
     cardano-api
     cardano-rpc
@@ -191,7 +199,21 @@ source-repository-package
 source-repository-package
   type: git
   location: https://github.com/IntersectMBO/cardano-cli
-  tag: c4e6e3c091634918d7f3f4516217ac3fb72d34de
-  --sha256: sha256-2Doz0Qp2m59rBUYdBCp7CaMmVu2UmQdAfcrie6NF3dE=
+  tag: 45ce29d1003c85a63c9b543fee2b2ee6559ab9d4
+  --sha256: sha256-ukZy6cHMpcEGgFO2Y/5+eq+hkOpNb0dPiEr7/rYJ+0s=
   subdir:
     cardano-cli
+
+-- cardano-config leios-main: 4.0.0.0, as pinned by the rc-2026w51 node
+source-repository-package
+  type: git
+  location: https://github.com/IntersectMBO/cardano-config
+  tag: b63157081759ac8b8cb9108f20e4bf2a8732384f
+  --sha256: sha256-WubQet3S8CwtROQduz1SmmilUmNsArWIp0Tlq3715y8=
+
+-- The kes-agent.cabal revision that builds with cardano-crypto-class 2.7
+source-repository-package
+  type: git
+  location: https://github.com/IntersectMBO/kes-agent
+  tag: ea3100fd4011fcc2797ed6fef587afad7a864ce4
+  --sha256: 1pa4g0kk8nqv9kr8a5y9blqfg50784nf0hkvqi9vcfq8x99mkn1r
