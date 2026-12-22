@@ -39,7 +39,7 @@ services:
         max-file: "10"
 
   cardano-node:
-    image: ghcr.io/intersectmbo/cardano-node:11.2.1
+    image: ghcr.io/intersectmbo/cardano-node:11.2.4
     environment:
       - NETWORK=${NETWORK:-mainnet}
     networks:
