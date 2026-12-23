@@ -173,18 +173,24 @@ deleteTablesAfterBlockId txOutVariantType blkId mtxId minIdsW = do
             ext <- HsqlP.statement ocvdId extUpdateStmt
             pure (gov, drep, auth, ref, ext)
 
+          -- Cut the parent at the same id as its children. An id above the cut can belong
+          -- to an anchor that survives the rollback, and an anchor that keeps its row is
+          -- never queued for fetching again.
+          let (ocvdTableN, ocvdDelete) = prepareDelete @SCO.OffChainVoteData "id" ocvdId ">=" ocvdIdEncoder
+          ocvdCount <- runSession mkDbCallStack ocvdDelete
+
           pure
             [ (tableName (Proxy @SCO.OffChainVoteGovActionData), govCount)
             , (tableName (Proxy @SCO.OffChainVoteDrepData), drepCount)
             , (tableName (Proxy @SCO.OffChainVoteAuthor), authorCount)
             , (tableName (Proxy @SCO.OffChainVoteReference), refCount)
             , (tableName (Proxy @SCO.OffChainVoteExternalUpdate), extCount)
+            , (ocvdTableN, ocvdCount)
             ]
 
       -- Execute anchor deletions sequentially (after vote data is deleted)
       let anchorDeleteOps =
-            [ prepareDelete @SCO.OffChainVoteData "voting_anchor_id" vaId ">=" vaIdEncoder
-            , prepareDelete @SCO.OffChainVoteFetchError "voting_anchor_id" vaId ">=" vaIdEncoder
+            [ prepareDelete @SCO.OffChainVoteFetchError "voting_anchor_id" vaId ">=" vaIdEncoder
             , prepareDelete @SCG.VotingAnchor "id" vaId ">=" vaIdEncoder
             ]
       offChain <- forM anchorDeleteOps $ \(tableN, deleteSession) -> do
