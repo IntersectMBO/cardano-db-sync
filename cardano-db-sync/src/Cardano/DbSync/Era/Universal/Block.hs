@@ -377,7 +377,7 @@ committeeOrderFrom extract cls =
               . take (length seats)
               . sortOn (\c -> (Down (LState.lcStake c), LState.lcPoolId c))
               . V.toList
-              $ LState.leiosCandidates (LState.ssStakePoolsSnapShot snapShot)
+              $ LState.leiosCandidates (LState.calculatePoolDistr snapShot)
        in Just (zip pools seats)
     _ -> Nothing
 

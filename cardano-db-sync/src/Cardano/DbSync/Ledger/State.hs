@@ -206,7 +206,7 @@ mkHasLedgerEnv trce protoInfo dir nw maxLovelaceSupply systemStart syncOptions b
       res <-
         runWithTempRegistry $
           (,())
-            <$> mkResources (Proxy @CardanoBlock) Tracer.nullTracer InMem.InMemArgs someHasFS
+            <$> mkResources (Proxy @CardanoBlock) Tracer.nullTracer (NumOfDiskSnapshots 3) InMem.InMemArgs someHasFS
       let sm = snapshotManager (Proxy @CardanoBlock) res codecConfig snapTracer someHasFS
           ig = do
             let initState = Consensus.pInfoInitLedger protoInfo
@@ -240,7 +240,7 @@ mkHasLedgerEnv trce protoInfo dir nw maxLovelaceSupply systemStart syncOptions b
       res <-
         runWithTempRegistry $
           (,())
-            <$> mkResources (Proxy @CardanoBlock) Tracer.nullTracer args someHasFS
+            <$> mkResources (Proxy @CardanoBlock) Tracer.nullTracer (NumOfDiskSnapshots 3) args someHasFS
       let sm = snapshotManager (Proxy @CardanoBlock) res codecConfig snapTracer someHasFS
           ig = do
             let initState = Consensus.pInfoInitLedger protoInfo
