@@ -17,6 +17,8 @@ module Cardano.Mock.Forging.Interpreter (
   initInterpreter,
   withInterpreter,
   forgeNextFindLeader,
+  forgeNextFindLeaderWithEb,
+  forgeNextFindLeaderWithCert,
   forgeNext,
   forgeNextAfter,
   rollbackInterpreter,
@@ -35,6 +37,7 @@ module Cardano.Mock.Forging.Interpreter (
   mkTxId,
 ) where
 
+import Cardano.Crypto.Leios (LeiosCert)
 import Cardano.Ledger.Core (txIdTx)
 import qualified Cardano.Ledger.Core as Core
 import qualified Cardano.Ledger.Shelley.API.Mempool as Ledger
@@ -313,6 +316,7 @@ forgeWithStakeCreds inter = do
     LedgerStateAlonzo sta -> either throwIO (pure . TxAlonzo) $ Alonzo.mkDCertTxPools sta
     LedgerStateBabbage stb -> either throwIO (pure . TxBabbage) $ Babbage.mkDCertTxPools stb
     LedgerStateConway stc -> either throwIO (pure . TxConway) $ Conway.mkDCertTxPools stc
+    LedgerStateDijkstra std -> either throwIO (pure . TxDijkstra) $ Dijkstra.mkDCertTxPools std
     _ -> throwIO UnexpectedEra
   forgeNextFindLeader inter [tx]
 
@@ -354,6 +358,28 @@ forgeNextFindLeader :: Interpreter -> [TxEra] -> IO CardanoBlock
 forgeNextFindLeader interpreter txes =
   forgeNextLeaders interpreter txes $ Map.elems (interpForging interpreter)
 
+-- | Forge a block that announces an endorser block built from the given transactions.
+forgeNextFindLeaderWithEb :: Interpreter -> [TxEra] -> [TxEra] -> IO CardanoBlock
+forgeNextFindLeaderWithEb interpreter txes ebTxes =
+  forgeNextLeadersWith interpreter (LeiosExtras ebTxes Nothing) txes $
+    Map.elems (interpForging interpreter)
+
+-- | Forge a block that certifies the endorser block its predecessor announced. Such a
+-- block carries no transactions of its own.
+forgeNextFindLeaderWithCert :: Interpreter -> LeiosCert -> IO CardanoBlock
+forgeNextFindLeaderWithCert interpreter cert =
+  forgeNextLeadersWith interpreter (LeiosExtras [] (Just cert)) [] $
+    Map.elems (interpForging interpreter)
+
+-- | What a forged block carries beyond its own transactions.
+data LeiosExtras = LeiosExtras
+  { leEbTxs :: ![TxEra]
+  , leCert :: !(Maybe LeiosCert)
+  }
+
+noLeiosExtras :: LeiosExtras
+noLeiosExtras = LeiosExtras [] Nothing
+
 forgeNext :: Interpreter -> MockBlock -> IO CardanoBlock
 forgeNext interpreter testBlock =
   case Map.lookup (unNodeId $ node testBlock) (interpForging interpreter) of
@@ -361,7 +387,11 @@ forgeNext interpreter testBlock =
     Just forging -> forgeNextLeaders interpreter (txs testBlock) [forging]
 
 forgeNextLeaders :: Interpreter -> [TxEra] -> [BlockForging IO CardanoBlock] -> IO CardanoBlock
-forgeNextLeaders interpreter txes possibleLeaders = do
+forgeNextLeaders interpreter = forgeNextLeadersWith interpreter noLeiosExtras
+
+forgeNextLeadersWith ::
+  Interpreter -> LeiosExtras -> [TxEra] -> [BlockForging IO CardanoBlock] -> IO CardanoBlock
+forgeNextLeadersWith interpreter extras txes possibleLeaders = do
   interState <- getCurrentInterpreterState interpreter
   (blk, fingerprint) <- tryOrValidateSlot interState possibleLeaders
   let !chain' = extendChainDB (istChain interState) blk
@@ -419,8 +449,9 @@ forgeNextLeaders interpreter txes possibleLeaders = do
                   (forgetLedgerTables ledgerState')
 
           validatedTxs <- throwLeftIO $ traverse (mkValidated cfg stowedSt currentSlot) txes
+          validatedEbTxs <-
+            throwLeftIO $ traverse (mkValidated cfg stowedSt currentSlot) (leEbTxs extras)
 
-          -- The mock chain forges no endorser block, so the ranking block is all of it.
           !blk <-
             Block.rankingBlock
               <$> Block.forgeBlock
@@ -433,9 +464,9 @@ forgeNextLeaders interpreter txes possibleLeaders = do
                     Block.fbPerasCert = Nothing
                   , Block.fbCurrentTickedLedgerState = forgetLedgerTables tickedLedgerSt
                   , Block.fbTxs = validatedTxs
-                  , Block.fbEbTxs = []
+                  , Block.fbEbTxs = validatedEbTxs
                   , Block.fbIsLeader = proof
-                  , Block.fbLeiosCert = Nothing
+                  , Block.fbLeiosCert = leCert extras
                   }
 
           (blk,) <$> throwLeftIO (addOrValidateSlot interpreter (istFingerprint interState) blk)

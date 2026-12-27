@@ -7,6 +7,8 @@ module Test.Cardano.Db.Mock.UnifiedApi (
   withBabbageFindLeaderAndSubmit,
   withConwayFindLeaderAndSubmit,
   withDijkstraFindLeaderAndSubmit,
+  withDijkstraEbAndSubmit,
+  submitLeiosCert,
   withAlonzoFindLeaderAndSubmitTx,
   withBabbageFindLeaderAndSubmitTx,
   withConwayFindLeaderAndSubmitTx,
@@ -28,6 +30,7 @@ module Test.Cardano.Db.Mock.UnifiedApi (
   registerCommitteeCreds,
 ) where
 
+import Cardano.Crypto.Leios (LeiosCert)
 import Cardano.Ledger.Alonzo (AlonzoEra)
 import qualified Cardano.Ledger.Core as Core
 import Cardano.Mock.ChainSync.Server
@@ -107,6 +110,26 @@ withDijkstraFindLeaderAndSubmit ::
 withDijkstraFindLeaderAndSubmit interpreter mockServer mkTxs = do
   txs' <- withDijkstraLedgerState interpreter mkTxs
   forgeNextFindLeaderAndSubmit interpreter mockServer (TxDijkstra <$> txs')
+
+-- | Forge a block that announces an endorser block built from the second transaction
+-- list, and submit it.
+withDijkstraEbAndSubmit ::
+  Interpreter ->
+  ServerHandle IO CardanoBlock ->
+  (LedgerState (ShelleyBlock Praos2Standard DijkstraEra) EmptyMK -> Either ForgingError ([Core.Tx Core.TopTx DijkstraEra], [Core.Tx Core.TopTx DijkstraEra])) ->
+  IO CardanoBlock
+withDijkstraEbAndSubmit interpreter mockServer mkTxs = do
+  (txs', ebTxs) <- withDijkstraLedgerState interpreter mkTxs
+  blk <- forgeNextFindLeaderWithEb interpreter (TxDijkstra <$> txs') (TxDijkstra <$> ebTxs)
+  atomically $ addBlock mockServer blk
+  pure blk
+
+-- | Forge a block that certifies the endorser block its predecessor announced.
+submitLeiosCert :: Interpreter -> ServerHandle IO CardanoBlock -> LeiosCert -> IO CardanoBlock
+submitLeiosCert interpreter mockServer cert = do
+  blk <- forgeNextFindLeaderWithCert interpreter cert
+  atomically $ addBlock mockServer blk
+  pure blk
 
 withAlonzoFindLeaderAndSubmitTx ::
   Interpreter ->

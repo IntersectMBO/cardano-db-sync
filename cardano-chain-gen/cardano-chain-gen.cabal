@@ -66,6 +66,7 @@ library
                       , mempack
                       , cardano-binary
                       , cardano-crypto-class
+                      , cardano-crypto-leios
                       , cardano-data
                       , cardano-ledger-allegra
                       , cardano-ledger-alonzo
@@ -73,6 +74,7 @@ library
                       , cardano-diffusion
                       , cardano-ledger-conway
                       , cardano-ledger-binary
+                      , cardano-ledger-dijkstra
                       , cardano-ledger-core
                       , cardano-ledger-shelley >= 1.12.3.0
                       , cardano-ledger-mary
@@ -170,11 +172,13 @@ test-suite cardano-chain-gen
                       , bytestring
                       , cardano-api
                       , cardano-crypto-class
+                      , cardano-crypto-leios
                       , cardano-db
                       , cardano-db-sync
                       , cardano-chain-gen
                       , cardano-ledger-alonzo
                       , cardano-ledger-conway
+                      , cardano-ledger-dijkstra
                       , cardano-ledger-core
                       , cardano-ledger-mary
                       , cardano-ledger-shelley >= 1.12.3.0
