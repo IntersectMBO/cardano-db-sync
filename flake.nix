@@ -88,6 +88,13 @@
                 })
 
                 (final: prev: {
+                  # Hydra builders restrict AF_ALG, so disable the optional engine
+                  # for x86_64 musl as this nixpkgs pin already does for AArch64.
+                  openssl = prev.openssl.overrideAttrs (old:
+                    final.lib.optionalAttrs (final.stdenv.hostPlatform.isMusl && final.stdenv.hostPlatform.isx86_64) {
+                      configureFlags = old.configureFlags ++ [ "no-afalgeng" ];
+                    });
+
                   libpq =
                     final.lib.pipe prev.libpq [
                       (p: p.override {
