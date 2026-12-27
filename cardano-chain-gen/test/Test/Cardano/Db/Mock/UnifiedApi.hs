@@ -6,15 +6,18 @@ module Test.Cardano.Db.Mock.UnifiedApi (
   withAlonzoFindLeaderAndSubmit,
   withBabbageFindLeaderAndSubmit,
   withConwayFindLeaderAndSubmit,
+  withDijkstraFindLeaderAndSubmit,
   withAlonzoFindLeaderAndSubmitTx,
   withBabbageFindLeaderAndSubmitTx,
   withConwayFindLeaderAndSubmitTx,
+  withDijkstraFindLeaderAndSubmitTx,
   withShelleyFindLeaderAndSubmit,
   withShelleyFindLeaderAndSubmitTx,
   getShelleyLedgerState,
   getAlonzoLedgerState,
   getBabbageLedgerState,
   getConwayLedgerState,
+  getDijkstraLedgerState,
   skipUntilNextEpoch,
   fillUntilNextEpoch,
   fillEpochs,
@@ -38,6 +41,7 @@ import Data.Word (Word64)
 import Ouroboros.Consensus.Cardano.Block (
   BabbageEra,
   ConwayEra,
+  DijkstraEra,
   ShelleyEra,
  )
 import Ouroboros.Consensus.Ledger.Basics (LedgerState)
@@ -95,6 +99,15 @@ withConwayFindLeaderAndSubmit interpreter mockServer mkTxs = do
   txs' <- withConwayLedgerState interpreter mkTxs
   forgeNextFindLeaderAndSubmit interpreter mockServer (TxConway <$> txs')
 
+withDijkstraFindLeaderAndSubmit ::
+  Interpreter ->
+  ServerHandle IO CardanoBlock ->
+  (LedgerState (ShelleyBlock Praos2Standard DijkstraEra) EmptyMK -> Either ForgingError [Core.Tx Core.TopTx DijkstraEra]) ->
+  IO CardanoBlock
+withDijkstraFindLeaderAndSubmit interpreter mockServer mkTxs = do
+  txs' <- withDijkstraLedgerState interpreter mkTxs
+  forgeNextFindLeaderAndSubmit interpreter mockServer (TxDijkstra <$> txs')
+
 withAlonzoFindLeaderAndSubmitTx ::
   Interpreter ->
   ServerHandle IO CardanoBlock ->
@@ -128,6 +141,18 @@ withConwayFindLeaderAndSubmitTx ::
   IO CardanoBlock
 withConwayFindLeaderAndSubmitTx interpreter mockServer mkTx =
   withConwayFindLeaderAndSubmit interpreter mockServer $ \st -> do
+    tx <- mkTx st
+    pure [tx]
+
+withDijkstraFindLeaderAndSubmitTx ::
+  Interpreter ->
+  ServerHandle IO CardanoBlock ->
+  ( LedgerState (ShelleyBlock Praos2Standard DijkstraEra) EmptyMK ->
+    Either ForgingError (Core.Tx Core.TopTx DijkstraEra)
+  ) ->
+  IO CardanoBlock
+withDijkstraFindLeaderAndSubmitTx interpreter mockServer mkTx =
+  withDijkstraFindLeaderAndSubmit interpreter mockServer $ \st -> do
     tx <- mkTx st
     pure [tx]
 
@@ -165,6 +190,9 @@ getBabbageLedgerState interpreter = withBabbageLedgerState interpreter Right
 
 getConwayLedgerState :: Interpreter -> IO (LedgerState (ShelleyBlock PraosStandard ConwayEra) EmptyMK)
 getConwayLedgerState interpreter = withConwayLedgerState interpreter Right
+
+getDijkstraLedgerState :: Interpreter -> IO (LedgerState (ShelleyBlock Praos2Standard DijkstraEra) EmptyMK)
+getDijkstraLedgerState interpreter = withDijkstraLedgerState interpreter Right
 
 skipUntilNextEpoch :: Interpreter -> ServerHandle IO CardanoBlock -> [TxEra] -> IO CardanoBlock
 skipUntilNextEpoch interpreter mockServer txsEra = do

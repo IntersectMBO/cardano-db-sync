@@ -52,6 +52,7 @@ library
                         Cardano.Mock.Forging.Tx.Babbage
                         Cardano.Mock.Forging.Tx.Babbage.Scenarios
                         Cardano.Mock.Forging.Tx.Conway
+                        Cardano.Mock.Forging.Tx.Dijkstra
                         Cardano.Mock.Forging.Tx.Conway.Scenarios
                         Cardano.Mock.Forging.Tx.Generic
                         Cardano.Mock.Forging.Tx.Shelley
@@ -160,6 +161,7 @@ test-suite cardano-chain-gen
                         Test.Cardano.Db.Mock.Unit.Conway.Simple
                         Test.Cardano.Db.Mock.Unit.Conway.Stake
                         Test.Cardano.Db.Mock.Unit.Conway.Tx
+                        Test.Cardano.Db.Mock.Unit.Dijkstra
                         Test.Cardano.Db.Mock.Validate
 
   build-depends:        aeson

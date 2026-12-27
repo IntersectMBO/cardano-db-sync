@@ -29,6 +29,7 @@ module Cardano.Mock.Forging.Interpreter (
   forgeWithMetadata,
   withBabbageLedgerState,
   withConwayLedgerState,
+  withDijkstraLedgerState,
   withAlonzoLedgerState,
   withShelleyLedgerState,
   mkTxId,
@@ -43,6 +44,7 @@ import Cardano.Mock.ChainDB
 import qualified Cardano.Mock.Forging.Tx.Alonzo as Alonzo
 import qualified Cardano.Mock.Forging.Tx.Babbage as Babbage
 import qualified Cardano.Mock.Forging.Tx.Conway as Conway
+import qualified Cardano.Mock.Forging.Tx.Dijkstra as Dijkstra
 import qualified Cardano.Mock.Forging.Tx.Shelley as Shelley
 import Cardano.Mock.Forging.Types
 import Cardano.Prelude (bimap, panic, textShow, throwIO)
@@ -80,6 +82,7 @@ import Ouroboros.Consensus.Cardano.Block (
   AlonzoEra,
   BabbageEra,
   ConwayEra,
+  DijkstraEra,
   LedgerState (..),
   ShelleyEra,
  )
@@ -335,6 +338,9 @@ forgeWithMetadata inter = do
         LedgerStateConway _ ->
           TxConway $
             Conway.mkDummyTxWithSlot slotNo
+        LedgerStateDijkstra _ ->
+          TxDijkstra $
+            Dijkstra.mkDummyTxWithSlot slotNo
         _ -> panic "forgeWithMetadata: unexpected era"
   forgeNextFindLeader inter [tx]
 
@@ -545,6 +551,7 @@ getCurrentEpoch inter = do
     LedgerStateAlonzo st -> pure $ nesEL $ shelleyLedgerState st
     LedgerStateBabbage st -> pure $ nesEL $ shelleyLedgerState st
     LedgerStateConway st -> pure $ nesEL $ shelleyLedgerState st
+    LedgerStateDijkstra st -> pure $ nesEL $ shelleyLedgerState st
     _ -> throwIO UnexpectedEra
 
 getCurrentSlot :: Interpreter -> IO SlotNo
@@ -573,6 +580,18 @@ withConwayLedgerState inter mk = do
       Right a -> pure a
       Left err -> throwIO err
     _ -> throwIO ExpectedConwayState
+
+withDijkstraLedgerState ::
+  Interpreter ->
+  (LedgerState (ShelleyBlock Praos2Standard DijkstraEra) EmptyMK -> Either ForgingError a) ->
+  IO a
+withDijkstraLedgerState inter mk = do
+  st <- getCurrentLedgerState inter
+  case ledgerState st of
+    LedgerStateDijkstra sta -> case mk sta of
+      Right a -> pure a
+      Left err -> throwIO err
+    _ -> throwIO ExpectedDijkstraState
 
 withAlonzoLedgerState ::
   Interpreter ->
@@ -604,6 +623,7 @@ mkTxId txe =
     TxAlonzo tx -> txIdTx @AlonzoEra tx
     TxBabbage tx -> txIdTx @BabbageEra tx
     TxConway tx -> txIdTx @ConwayEra tx
+    TxDijkstra tx -> txIdTx @DijkstraEra tx
     TxShelley tx -> txIdTx @ShelleyEra tx
 
 -- | Build a 'Validated' transaction for the forger without running the LEDGER rule.
@@ -660,6 +680,19 @@ mkValidated cfg st slot txe =
                       Z $
                         Consensus.WrapValidatedGenTx $
                           validated cfgConway sta tx
+    (TxDijkstra tx, LedgerStateDijkstra sta) ->
+      Right $
+        wrap $
+          S $
+            S $
+              S $
+                S $
+                  S $
+                    S $
+                      S $
+                        Z $
+                          Consensus.WrapValidatedGenTx $
+                            validated cfgDijkstra sta tx
     -- A transaction can only be annotated against a ledger state of its own era.
     _otherwise -> Left UnexpectedEra
   where
@@ -679,6 +712,7 @@ mkValidated cfg st slot txe =
     cfgAlonzo = hd (tl (tl (tl (tl eraCfgs))))
     cfgBabbage = hd (tl (tl (tl (tl (tl eraCfgs)))))
     cfgConway = hd (tl (tl (tl (tl (tl (tl eraCfgs))))))
+    cfgDijkstra = hd (tl (tl (tl (tl (tl (tl (tl eraCfgs)))))))
 
     validated ::
       ShelleyBasedEra era =>

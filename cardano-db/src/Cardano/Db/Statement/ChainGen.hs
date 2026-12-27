@@ -768,6 +768,16 @@ queryScriptCount =
   runSession mkDbCallStack $
     HsqlSes.statement () (countAll @SCB.Script)
 
+queryLeiosCommitteeCount :: DbM Word64
+queryLeiosCommitteeCount =
+  runSession mkDbCallStack $
+    HsqlSes.statement () (countAll @SCB.LeiosCommittee)
+
+queryLeiosCertCount :: DbM Word64
+queryLeiosCertCount =
+  runSession mkDbCallStack $
+    HsqlSes.statement () (countAll @SCB.LeiosCert)
+
 queryRedeemerCount :: DbM Word64
 queryRedeemerCount =
   runSession mkDbCallStack $

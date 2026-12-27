@@ -10,6 +10,7 @@ import qualified Test.Cardano.Db.Mock.Property.Property as Property
 import qualified Test.Cardano.Db.Mock.Unit.Alonzo as Alonzo
 import qualified Test.Cardano.Db.Mock.Unit.Babbage as Babbage
 import qualified Test.Cardano.Db.Mock.Unit.Conway as Conway
+import qualified Test.Cardano.Db.Mock.Unit.Dijkstra as Dijkstra
 import Test.Tasty
 import Test.Tasty.QuickCheck (testProperty)
 import Test.Tasty.Runners (NumThreads (..))
@@ -34,7 +35,8 @@ tests iom = do
     localOption (NumThreads 1) $
       testGroup
         "cardano-chain-gen"
-        [ Conway.unitTests iom knownMigrationsPlain
+        [ Dijkstra.unitTests iom knownMigrationsPlain
+        , Conway.unitTests iom knownMigrationsPlain
         , Babbage.unitTests iom knownMigrationsPlain
         , Alonzo.unitTests iom knownMigrationsPlain
         , testProperty "QSM" $ Property.prop_empty_blocks iom knownMigrationsPlain
