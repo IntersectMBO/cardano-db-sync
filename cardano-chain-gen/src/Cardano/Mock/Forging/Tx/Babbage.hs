@@ -89,6 +89,7 @@ import Data.ByteString.Short (ShortByteString)
 import qualified Data.List.NonEmpty as NonEmpty
 import qualified Data.Map.Strict as Map
 import qualified Data.Maybe.Strict as Strict
+import Data.MemPack.Buffer (byteArrayFromShortByteString)
 import Data.Sequence.Strict (StrictSeq)
 import qualified Data.Sequence.Strict as StrictSeq
 import qualified Data.Set as Set
@@ -243,7 +244,7 @@ mkOutFromType amount txOutType =
       dt = case getDatum txOutType of
         NotInlineDatum -> Alonzo.DatumHash datahash
         InlineDatum -> Alonzo.Datum (Alonzo.dataToBinaryData plutusDataList)
-        InlineDatumCBOR sbs -> Alonzo.Datum $ either error id $ Alonzo.makeBinaryData sbs
+        InlineDatumCBOR sbs -> Alonzo.Datum $ either error id $ Alonzo.makeBinaryData $ byteArrayFromShortByteString sbs
       scpt :: StrictMaybe (AlonzoScript BabbageEra) = case getInlineScript txOutType of
         SNothing -> SNothing
         SJust True -> SJust alwaysSucceedsScript

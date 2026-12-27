@@ -108,6 +108,7 @@ import Data.List (nub)
 import qualified Data.List.NonEmpty as NonEmpty
 import qualified Data.Map as Map
 import Data.Maybe (fromJust)
+import Data.MemPack.Buffer (byteArrayFromShortByteString)
 import qualified Data.OSet.Strict as OSet
 import Data.Sequence.Strict (StrictSeq ())
 import qualified Data.Sequence.Strict as StrictSeq
@@ -899,7 +900,7 @@ mkOutFromType amount txOutType =
       Babbage.InlineDatum ->
         Datum (dataToBinaryData plutusDataList)
       Babbage.InlineDatumCBOR sbs ->
-        Datum $ either error identity (makeBinaryData sbs)
+        Datum $ either error identity (makeBinaryData (byteArrayFromShortByteString sbs))
     dataHash = hashData @ConwayEra plutusDataList
     script = case Babbage.getInlineScript txOutType of
       SNothing -> SNothing

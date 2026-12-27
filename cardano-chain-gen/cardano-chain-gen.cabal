@@ -62,6 +62,7 @@ library
                       , aeson
                       , bytestring
                       , cardano-base
+                      , mempack
                       , cardano-binary
                       , cardano-crypto-class
                       , cardano-data
