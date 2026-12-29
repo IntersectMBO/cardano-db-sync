@@ -88,6 +88,13 @@
                 })
 
                 (final: prev: {
+                  # Hydra builders restrict AF_ALG, so disable the optional engine
+                  # for x86_64 musl as this nixpkgs pin already does for AArch64.
+                  openssl = prev.openssl.overrideAttrs (old:
+                    final.lib.optionalAttrs (final.stdenv.hostPlatform.isMusl && final.stdenv.hostPlatform.isx86_64) {
+                      configureFlags = old.configureFlags ++ [ "no-afalgeng" ];
+                    });
+
                   libpq =
                     final.lib.pipe prev.libpq [
                       (p: p.override {
@@ -649,7 +656,7 @@
 
   nixConfig = {
     extra-substituters = [ "https://cache.iog.io" ];
-    extra-trusted-public-keys = [ "hydra.iohk.io:f/Ea+s+dFdN+3Y/G+FDgSq+a5NEWhJGzdjvKNGv0/EQ=" ];
+    extra-trusted-public-keys = [ "cache.iog.io:WRJe6Seo/cztEAe2f1vTQw26eX+7A37tnps9jdUsgJA=" ];
     allow-import-from-derivation = true;
     experimental-features = [ "nix-command" "flakes" "fetch-closure" ];
   };

@@ -15,6 +15,9 @@ module Cardano.DbSync.Era.Shelley.Generic.Metadata (
   fromShelleyMetadata,
   fromMaryMetadata,
   metadataValueToJsonNoSchema,
+  metadataKeyNesting,
+  metadataKeyNestingExceeded,
+  metadataKeyNestingLimit,
   fromMetadatum,
 ) where
 
@@ -92,6 +95,35 @@ metadataValueToJsonNoSchema = conv
       Text.Lazy.toStrict
         . Aeson.Text.encodeToLazyText
         $ conv v
+
+-- -------------------------------------------------------------------------------------------------
+
+-- | A structured key is flattened to text and escaped again by each structured key
+-- enclosing it, so the render doubles per level while the CBOR grows by two bytes.
+metadataKeyNestingLimit :: Int
+metadataKeyNestingLimit = 6
+
+metadataKeyNestingExceeded :: TxMetadataValue -> Bool
+metadataKeyNestingExceeded = (> metadataKeyNestingLimit) . metadataKeyNesting
+
+metadataKeyNesting :: TxMetadataValue -> Int
+metadataKeyNesting = \case
+  TxMetaNumber {} -> 0
+  TxMetaBytes {} -> 0
+  TxMetaText {} -> 0
+  TxMetaList vs -> maxOr0 (map metadataKeyNesting vs)
+  TxMetaMap kvs -> maxOr0 [max (keyNesting k) (metadataKeyNesting v) | (k, v) <- kvs]
+  where
+    keyNesting :: TxMetadataValue -> Int
+    keyNesting = \case
+      TxMetaNumber {} -> 0
+      TxMetaBytes {} -> 0
+      TxMetaText {} -> 0
+      TxMetaList vs -> 1 + maxOr0 (map metadataKeyNesting vs)
+      TxMetaMap kvs -> 1 + maxOr0 [max (keyNesting k) (metadataKeyNesting v) | (k, v) <- kvs]
+
+    maxOr0 :: [Int] -> Int
+    maxOr0 = foldl' max 0
 
 -- -------------------------------------------------------------------------------------------------
 

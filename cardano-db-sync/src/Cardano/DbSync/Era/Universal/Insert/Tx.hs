@@ -2,6 +2,7 @@
 {-# LANGUAGE BangPatterns #-}
 {-# LANGUAGE DataKinds #-}
 {-# LANGUAGE FlexibleContexts #-}
+{-# LANGUAGE OverloadedStrings #-}
 {-# LANGUAGE RankNTypes #-}
 {-# LANGUAGE ScopedTypeVariables #-}
 {-# LANGUAGE TypeFamilies #-}
@@ -18,7 +19,7 @@ import qualified Data.ByteString.Lazy.Char8 as LBS
 import qualified Data.Map.Strict as Map
 import qualified Data.Strict.Maybe as Strict
 
-import Cardano.Db.Log (LogMessage)
+import Cardano.Db.Log (LogMessage, logWarning)
 import qualified Cardano.Ledger.Address as Ledger
 import Cardano.Ledger.BaseTypes
 import Cardano.Ledger.Coin (Coin (..))
@@ -35,7 +36,7 @@ import Cardano.DbSync.Api.Types (InsertOptions (..), SyncEnv (..), UnicodeNullSo
 import Cardano.DbSync.Cache (insertAddressUsingCache, queryTxIdWithCache, tryUpdateCacheTx)
 import Cardano.DbSync.Cache.Types (CacheAction (..))
 import qualified Cardano.DbSync.Era.Shelley.Generic as Generic
-import Cardano.DbSync.Era.Shelley.Generic.Metadata (TxMetadataValue (..), metadataValueToJsonNoSchema)
+import Cardano.DbSync.Era.Shelley.Generic.Metadata (TxMetadataValue (..), metadataKeyNestingExceeded, metadataKeyNestingLimit, metadataValueToJsonNoSchema)
 import Cardano.DbSync.Era.Shelley.Generic.Tx.Types (TxIn (..))
 import Cardano.DbSync.Era.Universal.Insert.Certificate (insertCertificate)
 import Cardano.DbSync.Era.Universal.Insert.GovAction (
@@ -316,9 +317,24 @@ insertTxMetadata syncEnv txId inOpts mmetadata = do
       (Word64, TxMetadataValue) ->
       ExceptT SyncNodeError DB.DbM (Maybe DB.TxMetadata)
     mkDbTxMetadata (key, md) = do
-      let jsonbs = LBS.toStrict $ Aeson.encode (metadataValueToJsonNoSchema md)
-          singleKeyCBORMetadata = serialiseTxMetadataToCbor $ Map.singleton key md
-      mjson <- safeDecodeToJson syncEnv PrepareTxMetadata txId jsonbs
+      let singleKeyCBORMetadata = serialiseTxMetadataToCbor $ Map.singleton key md
+      mjson <-
+        if metadataKeyNestingExceeded md
+          then do
+            liftIO . logWarning (getTrace syncEnv) $
+              mconcat
+                [ "insertTxMetadata: tx "
+                , textShow txId
+                , ", metadata key "
+                , textShow key
+                , ": structured map keys nest deeper than "
+                , textShow metadataKeyNestingLimit
+                , ". Storing the CBOR without the JSON."
+                ]
+            pure Nothing
+          else do
+            let jsonbs = LBS.toStrict $ Aeson.encode (metadataValueToJsonNoSchema md)
+            safeDecodeToJson syncEnv PrepareTxMetadata txId jsonbs
       pure $
         Just $
           DB.TxMetadata

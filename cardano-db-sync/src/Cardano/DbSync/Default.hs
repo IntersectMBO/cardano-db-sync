@@ -288,20 +288,17 @@ insertBlock syncEnv cblk applyRes firstAfterRollback tookSnapshot = do
 
     commitOrIndexes :: Bool -> Bool -> ExceptT SyncNodeError DB.DbM ()
     commitOrIndexes withinTwoMin withinHalfHour = do
-      commited <-
-        if withinTwoMin || tookSnapshot
-          then do
-            -- Commit the transaction if we are within two minutes or took a snapshot
-            lift $ DB.transactionSaveWithIsolation DB.RepeatableRead
-            pure True
-          else pure False
+      when (withinTwoMin || tookSnapshot) $
+        lift $
+          DB.transactionSaveWithIsolation DB.RepeatableRead
       when withinHalfHour $ do
         bootStrapMaybe syncEnv
         ranIndexes <- liftIO $ getRanIndexes syncEnv
         addConstraintsIfNotExist syncEnv tracer
         unless ranIndexes $ do
-          -- Only commit if we haven't already committed above to avoid double commits
-          unless commited $ lift $ DB.transactionSaveWithIsolation DB.RepeatableRead
+          -- runNearTipMigrations waits on the locks addConstraintsIfNotExist holds, from
+          -- its own connection, so commit first and unconditionally.
+          lift $ DB.transactionSaveWithIsolation DB.RepeatableRead
           liftIO $ runNearTipMigrations syncEnv
 
     blkNo = headerFieldBlockNo $ getHeaderFields cblk

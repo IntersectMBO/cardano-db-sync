@@ -36,6 +36,7 @@ import qualified Data.Aeson as Aeson
 import qualified Data.ByteString.Char8 as BS
 import qualified Data.ByteString.Lazy as LBS
 import qualified Data.CaseInsensitive as CI
+import qualified Data.Char as Char
 import qualified Data.List as List
 import qualified Data.Text as Text
 import qualified Data.Text.Encoding as Text
@@ -45,6 +46,7 @@ import qualified Network.HTTP.Client as Http
 import Network.HTTP.Client.Restricted (Restriction, addressRestriction, connectionRestricted, mkRestrictedManagerSettings)
 import qualified Network.HTTP.Types as Http
 import qualified Network.Socket as Socket
+import qualified System.Timeout as Timeout
 
 -------------------------------------------------------------------------------------
 -- Get OffChain data
@@ -171,7 +173,7 @@ httpGetBytes ::
   OffChainUrlType ->
   IO (Either OffChainFetchError (ByteString, LBS.ByteString, Maybe ByteString))
 httpGetBytes manager request bytesToRead maxBytes url =
-  Http.withResponse request manager $ \responseBR -> do
+  fmap (fromMaybe . Left $ OCFErrTimeout url "Body") . Timeout.timeout fetchTimeout . Http.withResponse request manager $ \responseBR -> do
     runExceptT $ do
       let status = Http.responseStatus responseBR
       unless (Http.statusCode status == 200)
@@ -225,6 +227,11 @@ isPossiblyJsonObject bs =
   case BS.uncons (BS.strip bs) of
     Just ('{', _) -> True
     _otherwise -> False
+
+-- | The manager response timeout covers the headers only, not reading the body, nor the
+-- body of a redirect, which http-client reads before following it.
+fetchTimeout :: Int
+fetchTimeout = 60 * 1000 * 1000
 
 -------------------------------------------------------------------------------------
 -- Url
@@ -288,8 +295,23 @@ isLocalhostHost host =
 useIpfsGatewayMaybe :: VoteUrl -> [Text] -> Maybe [VoteUrl]
 useIpfsGatewayMaybe vu gateways =
   case Text.stripPrefix "ipfs://" (unVoteUrl vu) of
-    Just sf -> Just $ VoteUrl . (<> sf) <$> gateways
-    Nothing -> Nothing
+    Just sf | isIpfsPath sf -> Just $ VoteUrl . (<> sf) <$> gateways
+    _otherwise -> Nothing
+
+-- | The suffix is appended to a gateway, so hold it to a content path.
+isIpfsPath :: Text -> Bool
+isIpfsPath sf =
+  not (Text.null sf)
+    && not (Text.isPrefixOf "/" sf)
+    && ".." `notElem` Text.splitOn "/" sf
+    && Text.all isPathChar sf
+  where
+    isPathChar c =
+      Char.isAsciiUpper c
+        || Char.isAsciiLower c
+        || Char.isDigit c
+        || c
+          `elem` ("-._/" :: [Char])
 
 -------------------------------------------------------------------------------------
 -- Restricted Manager

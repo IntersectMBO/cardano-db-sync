@@ -330,6 +330,19 @@ deleteOffChainPoolFetchErrorByPmrId pmrId =
     HsqlSes.statement pmrId (parameterisedDeleteWhere @SO.OffChainPoolFetchError "pmr_id" ">=" (Id.idEncoder Id.getPoolMetadataRefId))
 
 --------------------------------------------------------------------------------
+
+-- | Mirrors @retryAgain@ in @Cardano.DbSync.OffChain.FetchQueue@, so that entries still in
+-- backoff do not use up the @LIMIT@.
+retryIsDue :: Text -> Text
+retryIsDue table =
+  Text.concat
+    [ table <> ".fetch_time + interval '1 second' *"
+    , " (CASE WHEN " <> table <> ".retry_count >= 4 THEN 86400"
+    , " ELSE 30 + 60 * power(2, " <> table <> ".retry_count + 1) END)"
+    , " <= (now() AT TIME ZONE 'utc')"
+    ]
+
+--------------------------------------------------------------------------------
 queryOffChainVoteWorkQueueDataStmt :: HsqlStmt.Statement Int [(UTCTime, Id.VotingAnchorId, ByteString, VoteUrl, AnchorType, Word)]
 queryOffChainVoteWorkQueueDataStmt =
   HsqlStmt.Statement sql encoder decoder True
@@ -355,6 +368,7 @@ queryOffChainVoteWorkQueueDataStmt =
           , " INNER JOIN " <> offChainVoteFetchErrorTableN <> " ocpfe ON ocpfe.voting_anchor_id = va.id"
           , " WHERE ocpfe.id IN (SELECT max_id FROM latest_errors)"
           , " AND va.type != 'constitution'"
+          , " AND " <> retryIsDue "ocpfe"
           , " ORDER BY ocpfe.id ASC"
           , " LIMIT $1"
           ]
@@ -449,6 +463,7 @@ queryOffChainPoolWorkQueueDataStmt =
           , " INNER JOIN " <> poolMetadataRefTableN <> " pmr ON ph.id = pmr.pool_id"
           , " INNER JOIN " <> offChainPoolFetchErrorTableN <> " pofe ON pofe.pmr_id = pmr.id"
           , " WHERE pofe.id IN (SELECT max_id FROM latest_errors)"
+          , " AND " <> retryIsDue "pofe"
           , " ORDER BY pofe.id ASC"
           , " LIMIT $1"
           ]

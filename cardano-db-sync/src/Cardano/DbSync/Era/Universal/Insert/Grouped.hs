@@ -217,7 +217,8 @@ resolveTxInputs syncEnv hasConsumed needsValue groupedOutputs txIn = do
             SNErrDefault
               mkSyncNodeCallStack
               ("TxIn not found in memory: " <> textShow txIn)
-        (Just eutxo, True, True) ->
+        -- The fee of a failed tx needs the value, with or without consumed.
+        (Just eutxo, _, True) ->
           pure $ convertFoundValue (etoTxOut eutxo)
         (Just eutxo, _, _) ->
           pure $ convertnotFound (etoTxOut eutxo)

@@ -28,12 +28,14 @@ import System.Random.Shuffle (shuffleM)
 ---------------------------------------------------------------------------------------------------------------------------------
 getOffChainVoteData :: POSIXTime -> Int -> DB.DbM [OffChainVoteWorkQueue]
 getOffChainVoteData now maxCount = do
-  xs <- queryNewVoteWorkQueue now maxCount
-  if length xs >= maxCount
-    then take maxCount <$> liftIO (shuffleM xs)
-    else do
-      ys <- queryOffChainVoteWorkQueue (Time.posixSecondsToUTCTime now) maxCount
-      take maxCount . (xs ++) <$> liftIO (shuffleM ys)
+  xs <- queryNewVoteWorkQueue now (maxCount - retryReserve maxCount)
+  ys <- queryOffChainVoteWorkQueue (Time.posixSecondsToUTCTime now) maxCount
+  take maxCount . (xs ++) <$> liftIO (shuffleM ys)
+
+-- | Slots held back for anchors that have already failed, so new ones cannot take
+-- every round.
+retryReserve :: Int -> Int
+retryReserve maxCount = maxCount `div` 4
 
 -- get all the voting anchors that don't already exist in OffChainVoteData or OffChainVoteFetchError
 queryNewVoteWorkQueue :: POSIXTime -> Int -> DB.DbM [OffChainVoteWorkQueue]
@@ -75,12 +77,9 @@ convertToWorkQueue (time, vaId, vaHash, url, tp, rCount) =
 getOffChainPoolData :: POSIXTime -> Int -> DB.DbM [OffChainPoolWorkQueue]
 getOffChainPoolData now maxCount = do
   -- Results from the query are shuffles so we don't continuously get the same entries.
-  xs <- queryNewPoolWorkQueue now maxCount
-  if length xs >= maxCount
-    then take maxCount <$> liftIO (shuffleM xs)
-    else do
-      ys <- queryOffChainPoolWorkQueue (Time.posixSecondsToUTCTime now) maxCount
-      take maxCount . (xs ++) <$> liftIO (shuffleM ys)
+  xs <- queryNewPoolWorkQueue now (maxCount - retryReserve maxCount)
+  ys <- queryOffChainPoolWorkQueue (Time.posixSecondsToUTCTime now) maxCount
+  take maxCount . (xs ++) <$> liftIO (shuffleM ys)
 
 -- Get pool work queue data for new pools (ie pools that had OffChainPoolData entry and no
 -- OffChainPoolFetchError).
