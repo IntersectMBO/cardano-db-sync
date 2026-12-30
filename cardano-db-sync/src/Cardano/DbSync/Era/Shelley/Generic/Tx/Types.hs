@@ -17,6 +17,10 @@ module Cardano.DbSync.Era.Shelley.Generic.Tx.Types (
   DrepSnapW (..),
   TxCertificate (..),
   TxWithdrawal (..),
+  TxDirectDeposit (..),
+  TxGuard (..),
+  TxRequiredGuard (..),
+  TxAccountBalanceInterval (..),
   TxIn (..),
   TxOut (..),
   TxRedeemer (..),
@@ -76,6 +80,7 @@ data Tx = Tx
   , txMetadata :: !(Maybe (Map Word64 TxMetadataValue))
   , txCertificates :: ![TxCertificate]
   , txWithdrawals :: ![TxWithdrawal]
+  , txDirectDeposits :: ![TxDirectDeposit]
   , txParamProposal :: ![ParamProposal]
   , txMint :: !MultiAsset
   , txRedeemer :: [(Word64, TxRedeemer)]
@@ -83,9 +88,14 @@ data Tx = Tx
   , txScriptSizes :: [Word64] -- this contains only the sizes of plutus scripts in witnesses
   , txScripts :: [TxScript]
   , txExtraKeyWitnesses :: ![ByteString]
+  , txGuards :: ![TxGuard]
+  , txRequiredGuards :: ![TxRequiredGuard]
+  , txAccountBalanceIntervals :: ![TxAccountBalanceInterval]
   , txVotingProcedure :: ![(Voter, [(GovActionId, Voting)])]
   , txProposalProcedure :: ![(GovActionId, Proposal)]
   , txTreasuryDonation :: !Coin
+  , -- Dijkstra nested sub-transactions, each with its own TxId. Empty in every other era.
+    txSubTransactions :: ![Tx]
   }
 
 type ShelleyCert = ShelleyTxCert ShelleyEra
@@ -120,6 +130,48 @@ data TxWithdrawal = TxWithdrawal
   { txwRedeemerIndex :: !(Maybe Word64)
   , txwRewardAccount :: !Ledger.AccountAddress
   , txwAmount :: !Coin
+  }
+
+-- | A Dijkstra direct deposit: lovelace paid straight into an account, with no
+-- corresponding output. The mirror of a 'TxWithdrawal', and carries no redeemer.
+data TxDirectDeposit = TxDirectDeposit
+  { txddAccount :: !Ledger.AccountAddress
+  , txddAmount :: !Coin
+  }
+
+-- | A guard credential a Dijkstra transaction body supplies ('guards'): a credential
+-- whose key must sign, or whose script must run, for the body to be valid. 'txgIndex' is
+-- the credential's position in the body's ordered guard set, which is the index the
+-- matching redeemer with purpose 'guard' points at.
+data TxGuard = TxGuard
+  { txgIndex :: !Word64
+  , txgCredential :: !ByteString
+  , txgHasScript :: !Bool
+  }
+
+-- | A guard credential a Dijkstra transaction body requires of its enclosing top-level
+-- transaction ('requiredTopLevelGuards'), with the datum the body supplies for it. The
+-- ledger requires a datum exactly for a Plutus script credential and forbids one for a
+-- key hash or a native script, so 'txrgDatum' is 'Nothing' for those.
+data TxRequiredGuard = TxRequiredGuard
+  { txrgCredential :: !ByteString
+  , txrgHasScript :: !Bool
+  , txrgDatum :: !(Maybe PlutusData)
+  }
+
+-- | A balance assertion a Dijkstra transaction body makes about an account: the body is
+-- only valid if the account's balance falls in the interval. 'txabiStarting' tells the two
+-- assertion sets apart: 'accountBalanceIntervals' (False) is checked against the account
+-- as the body is applied, while 'startingAccountBalanceIntervals' (True) is checked
+-- against the account as it stood before the whole transaction, and is carried by
+-- top-level bodies only. Exactly one of 'txabiExactValue' and the bound pair is set; the
+-- lower bound is inclusive and the upper bound exclusive.
+data TxAccountBalanceInterval = TxAccountBalanceInterval
+  { txabiStarting :: !Bool
+  , txabiAccount :: !Ledger.AccountAddress
+  , txabiLowerBound :: !(Maybe Coin)
+  , txabiUpperBound :: !(Maybe Coin)
+  , txabiExactValue :: !(Maybe Coin)
   }
 
 data TxIn = TxIn

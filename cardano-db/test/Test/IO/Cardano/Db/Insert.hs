@@ -272,6 +272,10 @@ blockZero slid =
     , blockVrfKey = Nothing
     , blockOpCert = Nothing
     , blockOpCertCounter = Nothing
+    , blockHasLeiosCert = False
+    , blockEbAnnouncementHash = Nothing
+    , blockEbAnnouncementSize = Nothing
+    , blockEbClosureSize = Nothing
     }
 
 blockOne :: SlotLeaderId -> Block
@@ -292,6 +296,10 @@ blockOne slid =
     , blockVrfKey = Nothing
     , blockOpCert = Nothing
     , blockOpCertCounter = Nothing
+    , blockHasLeiosCert = False
+    , blockEbAnnouncementHash = Nothing
+    , blockEbAnnouncementSize = Nothing
+    , blockEbClosureSize = Nothing
     }
 
 adaPotsZero :: BlockId -> AdaPots
@@ -325,6 +333,7 @@ txZero bid =
     , txValidContract = True
     , txScriptSize = 0
     , txTreasuryDonation = DbLovelace 0
+    , txParentTxId = Nothing
     }
 
 poolHash0 :: PoolHash

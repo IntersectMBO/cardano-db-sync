@@ -52,6 +52,7 @@ library
                         Cardano.Mock.Forging.Tx.Babbage
                         Cardano.Mock.Forging.Tx.Babbage.Scenarios
                         Cardano.Mock.Forging.Tx.Conway
+                        Cardano.Mock.Forging.Tx.Dijkstra
                         Cardano.Mock.Forging.Tx.Conway.Scenarios
                         Cardano.Mock.Forging.Tx.Generic
                         Cardano.Mock.Forging.Tx.Shelley
@@ -62,8 +63,10 @@ library
                       , aeson
                       , bytestring
                       , cardano-base
+                      , mempack
                       , cardano-binary
                       , cardano-crypto-class
+                      , cardano-crypto-leios
                       , cardano-data
                       , cardano-ledger-allegra
                       , cardano-ledger-alonzo
@@ -71,6 +74,7 @@ library
                       , cardano-diffusion
                       , cardano-ledger-conway
                       , cardano-ledger-binary
+                      , cardano-ledger-dijkstra
                       , cardano-ledger-core
                       , cardano-ledger-shelley >= 1.12.3.0
                       , cardano-ledger-mary
@@ -159,6 +163,7 @@ test-suite cardano-chain-gen
                         Test.Cardano.Db.Mock.Unit.Conway.Simple
                         Test.Cardano.Db.Mock.Unit.Conway.Stake
                         Test.Cardano.Db.Mock.Unit.Conway.Tx
+                        Test.Cardano.Db.Mock.Unit.Dijkstra
                         Test.Cardano.Db.Mock.Validate
 
   build-depends:        aeson
@@ -167,11 +172,13 @@ test-suite cardano-chain-gen
                       , bytestring
                       , cardano-api
                       , cardano-crypto-class
+                      , cardano-crypto-leios
                       , cardano-db
                       , cardano-db-sync
                       , cardano-chain-gen
                       , cardano-ledger-alonzo
                       , cardano-ledger-conway
+                      , cardano-ledger-dijkstra
                       , cardano-ledger-core
                       , cardano-ledger-mary
                       , cardano-ledger-shelley >= 1.12.3.0

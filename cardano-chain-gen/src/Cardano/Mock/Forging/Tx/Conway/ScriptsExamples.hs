@@ -27,6 +27,7 @@ module Cardano.Mock.Forging.Tx.Alonzo.ScriptsExamples (
   toBinaryPlutus,
 ) where
 
+import Cardano.Base.Bytes (byteArrayFromByteString)
 import Cardano.Ledger.Address
 import Cardano.Ledger.Alonzo
 import Cardano.Ledger.Alonzo.Scripts
@@ -44,6 +45,8 @@ import Codec.CBOR.Write (toStrictByteString)
 import Codec.Serialise
 import Codec.Serialise.Encoding
 import Data.ByteString.Short
+import Data.Maybe (fromJust)
+import Data.MemPack.Buffer (byteArrayFromShortByteString)
 import Ouroboros.Consensus.Cardano.Block (AlonzoEra)
 import qualified PlutusCore.Data as Plutus
 import qualified PlutusLedgerApi.Test.Examples as Plutus
@@ -100,10 +103,7 @@ scriptHash = Core.hashScript @era
 
 assetNames :: [AssetName]
 assetNames =
-  [ AssetName "abc"
-  , AssetName "degwte"
-  , AssetName "w4yt4230\\0"
-  ]
+  map (fromJust . mkAssetName . byteArrayFromByteString) ["abc", "degwte", "w4yt4230\\0"]
 
 plutusData2 :: [Plutus.Data]
 plutusData2 = [Plutus.I 0, Plutus.I 1]

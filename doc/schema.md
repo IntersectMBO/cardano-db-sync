@@ -59,11 +59,15 @@ A table for blocks on the chain.
 | `size` | word31type | The block size (in bytes). Note, this size value is not expected to be the same as the sum of the tx sizes due to the fact that txs being stored in segwit format and oddities in the CBOR encoding. |
 | `time` | timestamp | The block time (UTCTime). |
 | `tx_count` | integer (64) | The number of transactions in this block. |
-| `proto_major` | word63type | The block's major protocol number. |
-| `proto_minor` | word63type | The block's minor protocol number. Carries a CIP-0203 software tag when the producer sets one. |
+| `proto_major` | word63type | The block's major protocol number. From Dijkstra on this is not a protocol version: the Leios header carries the highest major version the producer could hard fork into instead, in the same wire format, and the node validates neither field. |
+| `proto_minor` | word63type | The block's minor protocol number. Carries a CIP-0203 software tag when the producer sets one. From Dijkstra on it is only that tag, self-reported; see `proto_major`. |
 | `vrf_key` | string | The VRF key of the creator of this block. |
 | `op_cert` | hash32type | The hash of the operational certificate of the block producer. |
 | `op_cert_counter` | word63type | The value of the counter used to produce the operational certificate. |
+| `has_leios_cert` | boolean | True if the block body carries a Leios certificate, ie if this block certifies an endorser block; the certificate itself is in `leios_cert`. False on every block before the Dijkstra era. New in 13.8-Dijkstra (experimental). |
+| `eb_announcement_hash` | hash32type | The hash of the endorser-block references announcement made by this block's header. The announcement names an endorser block for a *later* block to certify, so it is never set on the certifying block itself; NULL on every header that announces nothing. New in 13.8-Dijkstra (experimental). |
+| `eb_announcement_size` | word31type | The size the header declares for the announced endorser-block references. NULL whenever `eb_announcement_hash` is. New in 13.8-Dijkstra (experimental). |
+| `eb_closure_size` | word63type | On a certifying block (`has_leios_cert`), the size of the certified endorser block's transaction closure, which is the body the node delivered for this block. Measured as the ledger measures it, so it is directly comparable to `epoch_param.leios_max_eb_txs_size`; the closure's transaction count is `tx_count`. NULL on every other block. New in 13.8-Dijkstra (experimental). |
 
 ### `tx`
 
@@ -86,6 +90,7 @@ A table for transactions within a block on the chain.
 | `valid_contract` | boolean | False if the contract is invalid. True if the contract is valid or there is no contract. |
 | `script_size` | word31type | The sum of the script sizes (in bytes) of scripts in the transaction. |
 | `treasury_donation` | lovelace |  |
+| `parent_tx_id` | integer (64) | The Tx table index of the enclosing top-level transaction, for a Dijkstra sub-transaction. NULL for a top-level transaction. New in 13.8-Dijkstra (experimental). |
 
 ### `tx_cbor`
 
@@ -123,6 +128,50 @@ A table of unique stake addresses. Can be an actual address or a script hash.  T
 | `hash_raw` | addr29type | The raw bytes of the stake address hash. |
 | `view` | string | The Bech32 encoded version of the stake address. |
 | `script_hash` | hash28type | The script hash, in case this address is locked by a script. |
+
+### `tx_guard`
+
+The guard credentials a Dijkstra transaction body supplies (`guards`). A Dijkstra transaction gates itself behind a set of credentials: each one's key must sign, or its script must run, for the body to be valid. Both top-level transactions and nested sub-transactions carry a guard set of their own; because a sub-transaction is stored as its own `tx` row, its guards are attributed to that row rather than to the enclosing transaction. The redeemer that runs a guard script is the `redeemer` row with `purpose = 'guard'` and the same `tx_id` and `index`. Empty on every network that has not forked to Dijkstra. New in 13.8-Dijkstra (experimental).
+
+* Primary Id: `id`
+
+| Column name | Type | Description |
+|-|-|-|
+| `id` | integer (64) |  |
+| `tx_id` | integer (64) | The Tx table index for the transaction whose body supplies this guard. New in 13.8-Dijkstra (experimental). |
+| `index` | word31type | The credential's position in the body's ordered guard set, which is the index of the matching `redeemer` row with `purpose = 'guard'`. New in 13.8-Dijkstra (experimental). |
+| `credential` | hash28type | The guard credential: a script hash when `has_script` is true, otherwise a key hash. New in 13.8-Dijkstra (experimental). |
+| `has_script` | boolean | True when the credential is a script hash rather than a key hash. New in 13.8-Dijkstra (experimental). |
+
+### `tx_required_guard`
+
+The guard credentials a Dijkstra transaction body requires of its enclosing top-level transaction (`requiredTopLevelGuards`), with the datum the body supplies for each. The ledger checks that every credential required here, by the top-level transaction or by any of its sub-transactions, also appears in the top-level transaction's `tx_guard` rows. Unlike `tx_guard` this is an unordered set, so it carries no index. Empty on every network that has not forked to Dijkstra. New in 13.8-Dijkstra (experimental).
+
+* Primary Id: `id`
+
+| Column name | Type | Description |
+|-|-|-|
+| `id` | integer (64) |  |
+| `tx_id` | integer (64) | The Tx table index for the transaction whose body requires this guard. New in 13.8-Dijkstra (experimental). |
+| `credential` | hash28type | The guard credential: a script hash when `has_script` is true, otherwise a key hash. New in 13.8-Dijkstra (experimental). |
+| `has_script` | boolean | True when the credential is a script hash rather than a key hash. New in 13.8-Dijkstra (experimental). |
+| `data_id` | integer (64) | The Datum table index for the datum supplied for this guard. The ledger requires a datum exactly for a Plutus script credential and forbids one for a key hash or a native script, so this is NULL for those. It is also NULL when db-sync runs without `plutus` extra, which is what populates the `datum` table. New in 13.8-Dijkstra (experimental). |
+
+### `tx_account_balance_interval`
+
+A balance assertion a Dijkstra transaction body makes about an account: the body is only valid if that account's balance falls in the interval. `starting` tells the two assertion sets apart: a body's `accountBalanceIntervals` (`starting = false`) are checked against the account as that body is applied, while a top-level body's `startingAccountBalanceIntervals` (`starting = true`) are checked against the account as it stood before the whole transaction. A nested sub-transaction carries the first set only; because it is stored as its own `tx` row, its assertions are attributed to that row rather than to the enclosing transaction. Empty on every network that has not forked to Dijkstra. New in 13.8-Dijkstra (experimental).
+
+* Primary Id: `id`
+
+| Column name | Type | Description |
+|-|-|-|
+| `id` | integer (64) |  |
+| `tx_id` | integer (64) | The Tx table index for the transaction whose body makes this assertion. New in 13.8-Dijkstra (experimental). |
+| `addr_id` | integer (64) | The StakeAddress table index for the account the assertion is about. New in 13.8-Dijkstra (experimental). |
+| `starting` | boolean | True when the assertion is checked against the account as it stood before the whole transaction (`startingAccountBalanceIntervals`), false when it is checked against the account as the body is applied (`accountBalanceIntervals`). New in 13.8-Dijkstra (experimental). |
+| `lower_bound` | lovelace | The inclusive lower bound on the balance, or NULL when the interval has none. New in 13.8-Dijkstra (experimental). |
+| `upper_bound` | lovelace | The exclusive upper bound on the balance, or NULL when the interval has none. New in 13.8-Dijkstra (experimental). |
+| `exact_value` | lovelace | The exact balance required, for an interval given as a single value. NULL whenever the interval is given as bounds, and the bounds are NULL whenever this is set. New in 13.8-Dijkstra (experimental). |
 
 ### `tx_in`
 
@@ -257,6 +306,50 @@ The treasury and rewards fields will be correct for the whole epoch, but all oth
 | `fees` | lovelace | The amount (in Lovelace) in the fee pot. |
 | `block_id` | integer (64) | The Block table index of the block for which this snapshot was taken. |
 
+### `leios_cert`
+
+The Leios certificate carried by a Dijkstra block body. A block that carries one is a certifying block, which is the same fact that `block.has_leios_cert` records as a flag; this table holds the certificate itself. One row per certifying block, and empty on every network that has not forked to Dijkstra. New in 13.8-Dijkstra (experimental).
+
+* Primary Id: `id`
+
+| Column name | Type | Description |
+|-|-|-|
+| `id` | integer (64) |  |
+| `block_id` | integer (64) | The Block table index of the block whose body carries this certificate. New in 13.8-Dijkstra (experimental). |
+| `signer_count` | word31type | How many committee seats contributed to the certificate, ie the population count of `signers`. New in 13.8-Dijkstra (experimental). |
+| `signers` | bytea | Which committee seats signed, as a bitfield of `ceil(leios_committee_size / 8)` bytes, MSB-first, with bit `i` set iff seat `i` signed. New in 13.8-Dijkstra (experimental). |
+| `signature` | bytea | The aggregate BLS signature over the certified endorser block. New in 13.8-Dijkstra (experimental). |
+
+### `leios_cert_signer`
+
+Which pools signed a block's Leios certificate: `leios_cert.signers` resolved against the committee seated for the epoch. Derived data — the same rows follow from `leios_cert.signers` and `leios_committee` — and kept as a table so per-pool queries need no bit arithmetic. Empty on every network that has not forked to Dijkstra. New in 13.8-Dijkstra (experimental).
+
+* Primary Id: `id`
+
+| Column name | Type | Description |
+|-|-|-|
+| `id` | integer (64) |  |
+| `block_id` | integer (64) | The Block table index of the certifying block. New in 13.8-Dijkstra (experimental). |
+| `seat_index` | word31type | The committee seat that signed, ie the bit index in `leios_cert.signers`. New in 13.8-Dijkstra (experimental). |
+| `pool_hash_id` | integer (64) | The PoolHash table index of the pool holding that seat. New in 13.8-Dijkstra (experimental). |
+
+### `leios_committee`
+
+The Leios voting committee of an epoch, one row per seat. The ledger seats the pools with the most stake, largest first, and a certificate's signer bitfield is indexed by seat, so this table is what makes the bitfield attributable. Empty on every network that has not forked to Dijkstra. New in 13.8-Dijkstra (experimental).
+
+* Primary Id: `id`
+
+| Column name | Type | Description |
+|-|-|-|
+| `id` | integer (64) |  |
+| `block_id` | integer (64) | The Block table index of the epoch-boundary block that recorded this committee. Rollbacks key on it. New in 13.8-Dijkstra (experimental). |
+| `epoch_no` | word31type | The epoch this committee votes in. New in 13.8-Dijkstra (experimental). |
+| `seat_index` | word31type | The seat's position in the committee, which is the bit index used by `leios_cert.signers`. New in 13.8-Dijkstra (experimental). |
+| `pool_hash_id` | integer (64) | The PoolHash table index of the pool holding the seat. New in 13.8-Dijkstra (experimental). |
+| `weight` | double precision | The seat's voting weight: the pool's share of the active stake, as fixed when the snapshot the committee was selected from was taken. New in 13.8-Dijkstra (experimental). |
+| `bls_key` | bytea | The voting key the seat votes with. NULL for a keyless seat: the pool registered no BLS key, or the key it registered has aged out (CIP-0164 honours a key for `leios_max_key_age` epochs). A keyless pool keeps its seat but cannot vote. New in 13.8-Dijkstra (experimental). |
+| `provisional` | boolean | False for the authoritative committee of `epoch_no`, taken from the matured snapshot at that epoch's boundary. True for the one-epoch look-ahead taken from the mark snapshot one boundary earlier: the stake behind it is still moving, so it is an estimate, and the authoritative row replaces it when the chain reaches the epoch. New in 13.8-Dijkstra (experimental). |
+
 ### `pool_metadata_ref`
 
 An on-chain reference to off-chain pool metadata.
@@ -290,6 +383,8 @@ An on-chain pool update.
 | `margin` | double | The margin (as a percentage) this pool charges. |
 | `fixed_cost` | lovelace | The fixed per epoch fee (in ADA) this pool charges. |
 | `deposit` | lovelace | The deposit payed for this pool update. Null for reregistrations. |
+| `bls_key` | bytea | The BLS verification key this registration declares, used for Leios and Peras certificates. The key rides the pool registration certificate and there is no separate certificate to add or update it, so it is NULL for every registration that does not declare one. New in 13.8-Dijkstra (experimental). |
+| `bls_key_pop` | bytea | The proof of possession accompanying `bls_key`, which the ledger has already verified. NULL whenever `bls_key` is. New in 13.8-Dijkstra (experimental). |
 | `registered_tx_id` | integer (64) | The Tx table index of the transaction in which provided this pool update. |
 
 ### `pool_owner`
@@ -440,6 +535,19 @@ A table for withdrawals from a reward account.
 | `redeemer_id` | integer (64) | The Redeemer table index that is related with this withdrawal. |
 | `tx_id` | integer (64) | The Tx table index for the transaction that contains this withdrawal. |
 
+### `direct_deposit`
+
+A table for Dijkstra direct deposits: lovelace paid straight into an account (a staking credential) by a transaction, with no corresponding output. The mirror of `withdrawal`, and unlike a withdrawal it carries no redeemer. Both top-level transactions and nested sub-transactions can carry direct deposits; because a sub-transaction is stored as its own `tx` row, its deposits are attributed to that row rather than to the enclosing transaction. Empty on every network that has not forked to Dijkstra. New in 13.8-Dijkstra (experimental).
+
+* Primary Id: `id`
+
+| Column name | Type | Description |
+|-|-|-|
+| `id` | integer (64) |  |
+| `addr_id` | integer (64) | The StakeAddress table index for the account the deposit is paid into. New in 13.8-Dijkstra (experimental). |
+| `amount` | lovelace | The deposit amount (in Lovelace). New in 13.8-Dijkstra (experimental). |
+| `tx_id` | integer (64) | The Tx table index for the transaction that contains this deposit. New in 13.8-Dijkstra (experimental). |
+
 ### `epoch_stake`
 
 A table containing the epoch stake distribution for each epoch. This is inserted incrementally in the first blocks of the previous epoch. The stake distribution is extracted from the `set` snapshot of the ledger. See Shelley specs Sec. 11.2 for more details.
@@ -577,7 +685,7 @@ A table containing scripts available, found in witnesses, inlined in outputs (re
 | `tx_id` | integer (64) | The Tx table index for the transaction where this script first became available. |
 | `hash` | hash28type | The Hash of the Script. |
 | `type` | scripttype | The type of the script. This is currenttly either 'timelock' or 'plutus'. |
-| `json` | jsonb | JSON representation of the timelock script, null for other script types |
+| `json` | jsonb | JSON representation of the timelock script, null for other script types. A Dijkstra native script is a timelock extended with a guard requirement, which appears as `{"type": "guard", "keyHash": ...}`, or `scriptHash` when the guarded credential is a script. The guard type is new in 13.8-Dijkstra (experimental); the rest of the shape is unchanged. |
 | `bytes` | bytea | CBOR encoded plutus script data, null for other script types |
 | `serialised_size` | word31type | The size of the CBOR serialised script, if it is a Plutus script. |
 
@@ -683,6 +791,30 @@ A table containing block chain parameter change proposals.
 | `drep_deposit` | word64type | DRep deposit amount. New in 13.2-Conway. |
 | `drep_activity` | word64type | DRep activity period. New in 13.2-Conway. |
 | `min_fee_ref_script_cost_per_byte` | double |  |
+| `leios_committee_size` | word64type | The number of seats on the Leios voting committee. New in 13.8-Dijkstra (experimental). |
+| `leios_quorum_stake_threshold` | double | The fraction of committee stake that must vote for an endorser block before it counts as certified. New in 13.8-Dijkstra (experimental). |
+| `leios_announcement_period_length` | word64type | The length of the Leios announcement period, in milliseconds. New in 13.8-Dijkstra (experimental). |
+| `leios_vote_period_length` | word64type | The length of the Leios voting period, in milliseconds. New in 13.8-Dijkstra (experimental). |
+| `leios_diffusion_period_length` | word64type | The length of the Leios diffusion period, in milliseconds. New in 13.8-Dijkstra (experimental). |
+| `leios_max_eb_references_size` | word64type | The maximum total size (in bytes) of the transaction references an endorser block may carry. New in 13.8-Dijkstra (experimental). |
+| `leios_max_eb_txs_size` | word64type | The maximum total size (in bytes) of the transactions an endorser block may carry. New in 13.8-Dijkstra (experimental). |
+| `leios_max_eb_ex_mem` | word64type | The maximum script execution memory an endorser block may use; the memory half of the ledger's endorser-block ExUnits. New in 13.8-Dijkstra (experimental). |
+| `leios_max_eb_ex_steps` | word64type | The maximum script execution steps an endorser block may use; the steps half of the same ExUnits pair. New in 13.8-Dijkstra (experimental). |
+| `leios_max_ref_script_size_per_eb` | word64type | The maximum total reference-script size (in bytes) per endorser block. New in 13.8-Dijkstra (experimental). |
+| `max_ref_script_size_per_block` | word64type | The maximum total size (in bytes) of all reference scripts used by the transactions in a block. A fixed constant in Conway, a real protocol parameter from Dijkstra on. New in 13.8-Dijkstra (experimental). |
+| `max_ref_script_size_per_tx` | word64type | The maximum total size (in bytes) of the reference scripts a single transaction may use. A fixed constant in Conway, a real protocol parameter from Dijkstra on. New in 13.8-Dijkstra (experimental). |
+| `ref_script_cost_stride` | word64type | The size increment, in bytes, within which the tiered reference-script price grows linearly; the price is multiplied by `ref_script_cost_multiplier` at each increment. A fixed constant in Conway, a real protocol parameter from Dijkstra on. New in 13.8-Dijkstra (experimental). |
+| `ref_script_cost_multiplier` | double | The growth factor the reference-script price is multiplied by at each `ref_script_cost_stride` of size. A fixed constant in Conway, a real protocol parameter from Dijkstra on. New in 13.8-Dijkstra (experimental). |
+| `max_pledge_leverage` | double | The maximum ratio of a pool's reward-eligible stake to its pledge (CIP-50). NULL both when the proposal does not touch this parameter and when the proposal explicitly removes the cap, so NULL does not tell the two apart. New in 13.8-Dijkstra (experimental). |
+| `min_pool_margin` | double | The smallest margin a stake pool is allowed to declare (CIP-50). New in 13.8-Dijkstra (experimental). |
+| `ref_inputs_cost_per_multi_asset_byte` | lovelace | The fee charged per byte of binary overhead of the multi-assets present in the values of a transaction's reference inputs, as a deterrent against pulling large amounts of data off disk. New in 13.8-Dijkstra (experimental). |
+| `ref_inputs_cost_per_datum_byte` | lovelace | The fee charged per byte of datum attached to a transaction's reference inputs, on the same rationale as `ref_inputs_cost_per_multi_asset_byte`. New in 13.8-Dijkstra (experimental). |
+| `peras_min_candidate_block_age` | word64type | The minimum age, in slots, a block must reach to be eligible for voting in a Peras round. New in 13.8-Dijkstra (experimental). |
+| `peras_healing_factor` | double | The healing-time coefficient from which the length of a Peras cooldown period is derived. New in 13.8-Dijkstra (experimental). |
+| `peras_cert_boost` | word64type | The extra chain weight a Peras certificate gives the block it boosts. New in 13.8-Dijkstra (experimental). |
+| `peras_target_committee_size` | word64type | The target number of seats on the Peras voting committee. New in 13.8-Dijkstra (experimental). |
+| `peras_bootstrap_round` | word64type | The round number used to bootstrap Peras voting at a chosen time. NULL both when the proposal does not touch this parameter and when the proposal explicitly clears the round, so NULL does not tell the two apart. New in 13.8-Dijkstra (experimental). |
+| `peras_quorum_threshold_safety_margin` | double | The extra safety margin added on top of the 75% Peras quorum threshold baseline; between 0 and 0.25 inclusive. New in 13.8-Dijkstra (experimental). |
 | `registered_tx_id` | integer (64) | The Tx table index for the transaction that contains this parameter proposal. |
 
 ### `epoch_param`
@@ -747,6 +879,30 @@ The accepted protocol parameters for an epoch.
 | `drep_deposit` | word64type | DRep deposit amount. New in 13.2-Conway. |
 | `drep_activity` | word64type | DRep activity period. New in 13.2-Conway. |
 | `min_fee_ref_script_cost_per_byte` | double |  |
+| `leios_committee_size` | word64type | The number of seats on the Leios voting committee. New in 13.8-Dijkstra (experimental). |
+| `leios_quorum_stake_threshold` | double | The fraction of committee stake that must vote for an endorser block before it counts as certified. New in 13.8-Dijkstra (experimental). |
+| `leios_announcement_period_length` | word64type | The length of the Leios announcement period, in milliseconds. New in 13.8-Dijkstra (experimental). |
+| `leios_vote_period_length` | word64type | The length of the Leios voting period, in milliseconds. New in 13.8-Dijkstra (experimental). |
+| `leios_diffusion_period_length` | word64type | The length of the Leios diffusion period, in milliseconds. New in 13.8-Dijkstra (experimental). |
+| `leios_max_eb_references_size` | word64type | The maximum total size (in bytes) of the transaction references an endorser block may carry. New in 13.8-Dijkstra (experimental). |
+| `leios_max_eb_txs_size` | word64type | The maximum total size (in bytes) of the transactions an endorser block may carry. New in 13.8-Dijkstra (experimental). |
+| `leios_max_eb_ex_mem` | word64type | The maximum script execution memory an endorser block may use; the memory half of the ledger's endorser-block ExUnits. New in 13.8-Dijkstra (experimental). |
+| `leios_max_eb_ex_steps` | word64type | The maximum script execution steps an endorser block may use; the steps half of the same ExUnits pair. New in 13.8-Dijkstra (experimental). |
+| `leios_max_ref_script_size_per_eb` | word64type | The maximum total reference-script size (in bytes) per endorser block. New in 13.8-Dijkstra (experimental). |
+| `max_ref_script_size_per_block` | word64type | The maximum total size (in bytes) of all reference scripts used by the transactions in a block. A fixed constant in Conway, a real protocol parameter from Dijkstra on. New in 13.8-Dijkstra (experimental). |
+| `max_ref_script_size_per_tx` | word64type | The maximum total size (in bytes) of the reference scripts a single transaction may use. A fixed constant in Conway, a real protocol parameter from Dijkstra on. New in 13.8-Dijkstra (experimental). |
+| `ref_script_cost_stride` | word64type | The size increment, in bytes, within which the tiered reference-script price grows linearly; the price is multiplied by `ref_script_cost_multiplier` at each increment. A fixed constant in Conway, a real protocol parameter from Dijkstra on. New in 13.8-Dijkstra (experimental). |
+| `ref_script_cost_multiplier` | double | The growth factor the reference-script price is multiplied by at each `ref_script_cost_stride` of size. A fixed constant in Conway, a real protocol parameter from Dijkstra on. New in 13.8-Dijkstra (experimental). |
+| `max_pledge_leverage` | double | The maximum ratio of a pool's reward-eligible stake to its pledge (CIP-50). NULL both before Dijkstra and when Dijkstra has no leverage cap in force, so NULL does not tell the two apart; the ledger itself treats an era without the parameter as equivalent to the parameter being unset. New in 13.8-Dijkstra (experimental). |
+| `min_pool_margin` | double | The smallest margin a stake pool is allowed to declare (CIP-50). New in 13.8-Dijkstra (experimental). |
+| `ref_inputs_cost_per_multi_asset_byte` | lovelace | The fee charged per byte of binary overhead of the multi-assets present in the values of a transaction's reference inputs, as a deterrent against pulling large amounts of data off disk. New in 13.8-Dijkstra (experimental). |
+| `ref_inputs_cost_per_datum_byte` | lovelace | The fee charged per byte of datum attached to a transaction's reference inputs, on the same rationale as `ref_inputs_cost_per_multi_asset_byte`. New in 13.8-Dijkstra (experimental). |
+| `peras_min_candidate_block_age` | word64type | The minimum age, in slots, a block must reach to be eligible for voting in a Peras round. New in 13.8-Dijkstra (experimental). |
+| `peras_healing_factor` | double | The healing-time coefficient from which the length of a Peras cooldown period is derived. New in 13.8-Dijkstra (experimental). |
+| `peras_cert_boost` | word64type | The extra chain weight a Peras certificate gives the block it boosts. New in 13.8-Dijkstra (experimental). |
+| `peras_target_committee_size` | word64type | The target number of seats on the Peras voting committee. New in 13.8-Dijkstra (experimental). |
+| `peras_bootstrap_round` | word64type | The round number used to bootstrap Peras voting at a chosen time. NULL both before Dijkstra and when no bootstrap round is set, so NULL does not tell the two apart. New in 13.8-Dijkstra (experimental). |
+| `peras_quorum_threshold_safety_margin` | double | The extra safety margin added on top of the 75% Peras quorum threshold baseline; between 0 and 0.25 inclusive. New in 13.8-Dijkstra (experimental). |
 | `block_id` | integer (64) | The Block table index for the first block where these parameters are valid. |
 
 ### `cost_model`

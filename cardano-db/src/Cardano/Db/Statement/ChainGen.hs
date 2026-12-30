@@ -768,6 +768,61 @@ queryScriptCount =
   runSession mkDbCallStack $
     HsqlSes.statement () (countAll @SCB.Script)
 
+queryLeiosCommitteeProvisionalCount :: DbM Word64
+queryLeiosCommitteeProvisionalCount =
+  runSession mkDbCallStack $
+    HsqlSes.statement () (countWhere @SCB.LeiosCommittee "provisional" "= TRUE")
+
+queryStartingAccountBalanceIntervalCount :: DbM Word64
+queryStartingAccountBalanceIntervalCount =
+  runSession mkDbCallStack $
+    HsqlSes.statement () (countWhere @SCB.TxAccountBalanceInterval "starting" "= TRUE")
+
+queryPoolUpdateBlsKeyCount :: DbM Word64
+queryPoolUpdateBlsKeyCount =
+  runSession mkDbCallStack $
+    HsqlSes.statement () (countWhere @SCP.PoolUpdate "bls_key" "IS NOT NULL")
+
+queryEbAnnouncementCount :: DbM Word64
+queryEbAnnouncementCount =
+  runSession mkDbCallStack $
+    HsqlSes.statement () (countWhere @SCB.Block "eb_announcement_hash" "IS NOT NULL")
+
+querySubTxCount :: DbM Word64
+querySubTxCount =
+  runSession mkDbCallStack $
+    HsqlSes.statement () (countWhere @SCB.Tx "parent_tx_id" "IS NOT NULL")
+
+queryTxGuardCount :: DbM Word64
+queryTxGuardCount =
+  runSession mkDbCallStack $
+    HsqlSes.statement () (countAll @SCB.TxGuard)
+
+queryTxRequiredGuardCount :: DbM Word64
+queryTxRequiredGuardCount =
+  runSession mkDbCallStack $
+    HsqlSes.statement () (countAll @SCB.TxRequiredGuard)
+
+queryTxAccountBalanceIntervalCount :: DbM Word64
+queryTxAccountBalanceIntervalCount =
+  runSession mkDbCallStack $
+    HsqlSes.statement () (countAll @SCB.TxAccountBalanceInterval)
+
+queryDirectDepositCount :: DbM Word64
+queryDirectDepositCount =
+  runSession mkDbCallStack $
+    HsqlSes.statement () (countAll @SCB.DirectDeposit)
+
+queryLeiosCommitteeCount :: DbM Word64
+queryLeiosCommitteeCount =
+  runSession mkDbCallStack $
+    HsqlSes.statement () (countAll @SCB.LeiosCommittee)
+
+queryLeiosCertCount :: DbM Word64
+queryLeiosCertCount =
+  runSession mkDbCallStack $
+    HsqlSes.statement () (countAll @SCB.LeiosCert)
+
 queryRedeemerCount :: DbM Word64
 queryRedeemerCount =
   runSession mkDbCallStack $

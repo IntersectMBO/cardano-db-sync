@@ -10,6 +10,10 @@ module Cardano.DbSync.Era.Universal.Insert.Other (
   insertRedeemer,
   insertDatum,
   insertWithdrawals,
+  insertDirectDeposits,
+  insertTxGuard,
+  insertTxRequiredGuard,
+  insertTxAccountBalanceInterval,
   insertRedeemerData,
   insertStakeAddressRefIfMissing,
   insertMultiAsset,
@@ -131,6 +135,87 @@ insertWithdrawals syncEnv txId redeemers txWdrl = do
         , DB.withdrawalTxId = txId
         , DB.withdrawalAmount = Generic.coinToDbLovelace $ Generic.txwAmount txWdrl
         , DB.withdrawalRedeemerId = mlookup (Generic.txwRedeemerIndex txWdrl) redeemers
+        }
+
+-- | Insert a Dijkstra direct deposit: lovelace paid straight into an account, with no
+-- output of its own. The mirror of 'insertWithdrawals', and with no redeemer.
+insertDirectDeposits ::
+  SyncEnv ->
+  DB.TxId ->
+  Generic.TxDirectDeposit ->
+  ExceptT SyncNodeError DB.DbM ()
+insertDirectDeposits syncEnv txId txDeposit = do
+  addrId <-
+    queryOrInsertRewardAccount syncEnv UpdateCache $ Generic.txddAccount txDeposit
+  void . lift $
+    DB.insertDirectDeposit $
+      DB.DirectDeposit
+        { DB.directDepositAddrId = addrId
+        , DB.directDepositAmount = Generic.coinToDbLovelace $ Generic.txddAmount txDeposit
+        , DB.directDepositTxId = txId
+        }
+
+-- | Insert a guard credential a Dijkstra transaction body supplies. The index is the
+-- credential's position in the body's ordered guard set, which is also the index of the
+-- matching redeemer with purpose 'guard'.
+insertTxGuard ::
+  DB.TxId ->
+  Generic.TxGuard ->
+  ExceptT SyncNodeError DB.DbM ()
+insertTxGuard txId txGuard =
+  void . lift $
+    DB.insertTxGuard $
+      DB.TxGuard
+        { DB.txGuardTxId = txId
+        , DB.txGuardIndex = Generic.txgIndex txGuard
+        , DB.txGuardCredential = Generic.txgCredential txGuard
+        , DB.txGuardHasScript = Generic.txgHasScript txGuard
+        }
+
+-- | Insert a guard credential a Dijkstra transaction body requires of its enclosing
+-- top-level transaction. The datum is only recorded when plutus extra is enabled, since
+-- that is what populates the `datum` table it points at.
+insertTxRequiredGuard ::
+  SyncEnv ->
+  Bool ->
+  DB.TxId ->
+  Generic.TxRequiredGuard ->
+  ExceptT SyncNodeError DB.DbM ()
+insertTxRequiredGuard syncEnv insertDatums txId reqGuard = do
+  mDatumId <-
+    if insertDatums
+      then mapM (insertDatum syncEnv txId) (Generic.txrgDatum reqGuard)
+      else pure Nothing
+  void . lift $
+    DB.insertTxRequiredGuard $
+      DB.TxRequiredGuard
+        { DB.txRequiredGuardTxId = txId
+        , DB.txRequiredGuardCredential = Generic.txrgCredential reqGuard
+        , DB.txRequiredGuardHasScript = Generic.txrgHasScript reqGuard
+        , DB.txRequiredGuardDataId = mDatumId
+        }
+
+-- | Insert a balance assertion a Dijkstra transaction body makes about an account.
+insertTxAccountBalanceInterval ::
+  SyncEnv ->
+  DB.TxId ->
+  Generic.TxAccountBalanceInterval ->
+  ExceptT SyncNodeError DB.DbM ()
+insertTxAccountBalanceInterval syncEnv txId interval = do
+  addrId <-
+    queryOrInsertRewardAccount syncEnv UpdateCache $ Generic.txabiAccount interval
+  void . lift $
+    DB.insertTxAccountBalanceInterval $
+      DB.TxAccountBalanceInterval
+        { DB.txAccountBalanceIntervalTxId = txId
+        , DB.txAccountBalanceIntervalAddrId = addrId
+        , DB.txAccountBalanceIntervalStarting = Generic.txabiStarting interval
+        , DB.txAccountBalanceIntervalLowerBound =
+            Generic.coinToDbLovelace <$> Generic.txabiLowerBound interval
+        , DB.txAccountBalanceIntervalUpperBound =
+            Generic.coinToDbLovelace <$> Generic.txabiUpperBound interval
+        , DB.txAccountBalanceIntervalExactValue =
+            Generic.coinToDbLovelace <$> Generic.txabiExactValue interval
         }
 
 -- | Insert a stake address if it is not already in the `stake_address` table. Regardless of

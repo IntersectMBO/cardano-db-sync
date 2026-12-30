@@ -98,6 +98,10 @@ insertABOBBoundary syncEnv blk details = do
           DB.blockVrfKey = Nothing
         , DB.blockOpCert = Nothing
         , DB.blockOpCertCounter = Nothing
+        , DB.blockHasLeiosCert = False
+        , DB.blockEbAnnouncementHash = Nothing
+        , DB.blockEbAnnouncementSize = Nothing
+        , DB.blockEbClosureSize = Nothing
         }
 
   liftIO
@@ -138,6 +142,10 @@ insertABlock syncEnv firstBlockOfEpoch blk details = do
           DB.blockVrfKey = Nothing
         , DB.blockOpCert = Nothing
         , DB.blockOpCertCounter = Nothing
+        , DB.blockHasLeiosCert = False
+        , DB.blockEbAnnouncementHash = Nothing
+        , DB.blockEbAnnouncementSize = Nothing
+        , DB.blockEbClosureSize = Nothing
         }
 
   zipWithM_ (insertByronTx syncEnv blkId) (Byron.blockPayload blk) [0 ..]
@@ -208,6 +216,7 @@ insertByronTx syncEnv blkId tx blockIndex = do
               , DB.txValidContract = True
               , DB.txScriptSize = 0
               , DB.txTreasuryDonation = DbLovelace 0
+              , DB.txParentTxId = Nothing
               }
 
       when (ioTxCBOR iopts) $ do
@@ -256,6 +265,7 @@ insertByronTx' syncEnv blkId tx blockIndex = do
           , DB.txValidContract = True
           , DB.txScriptSize = 0
           , DB.txTreasuryDonation = DbLovelace 0
+          , DB.txParentTxId = Nothing
           }
 
   -- Insert CBOR if enabled

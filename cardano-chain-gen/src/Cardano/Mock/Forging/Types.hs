@@ -6,6 +6,7 @@ module Cardano.Mock.Forging.Types (
   CardanoPoint,
   TPraosStandard,
   PraosStandard,
+  Praos2Standard,
   ForgingError (..),
   MockBlock (..),
   NodeId (..),
@@ -25,11 +26,13 @@ import Control.Exception
 import qualified Ouroboros.Consensus.Cardano.Block as Consensus
 import Ouroboros.Consensus.Forecast
 import Ouroboros.Consensus.Protocol.Praos (Praos)
+import Ouroboros.Consensus.Protocol.Praos2 (Praos2)
 import Ouroboros.Consensus.Protocol.TPraos (TPraos)
 import Ouroboros.Consensus.Shelley.Eras (
   AlonzoEra,
   BabbageEra,
   ConwayEra,
+  DijkstraEra,
   ShelleyEra,
   StandardCrypto,
  )
@@ -38,6 +41,8 @@ import Ouroboros.Network.Block (Point)
 type TPraosStandard = TPraos StandardCrypto
 
 type PraosStandard = Praos StandardCrypto
+
+type Praos2Standard = Praos2 StandardCrypto
 
 type CardanoBlock = Consensus.CardanoBlock StandardCrypto
 
@@ -52,6 +57,7 @@ data TxEra
   = TxAlonzo !(Core.Tx Core.TopTx AlonzoEra)
   | TxBabbage !(Core.Tx Core.TopTx BabbageEra)
   | TxConway !(Core.Tx Core.TopTx ConwayEra)
+  | TxDijkstra !(Core.Tx Core.TopTx DijkstraEra)
   | TxShelley !(Core.Tx Core.TopTx ShelleyEra)
 
 newtype NodeId = NodeId {unNodeId :: Int}
@@ -65,6 +71,7 @@ data ForgingError
   | CantFindStake
   | ExpectedBabbageState
   | ExpectedConwayState
+  | ExpectedDijkstraState
   | ExpectedAlonzoState
   | ExpectedShelleyState
   | UnexpectedEra

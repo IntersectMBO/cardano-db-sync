@@ -162,6 +162,7 @@ library
                       , cardano-diffusion:subscription
                       , cardano-crypto
                       , cardano-crypto-class
+                      , cardano-crypto-leios
                       , cardano-crypto-praos
                       , cardano-crypto-wrapper
                       , cardano-data
@@ -223,6 +224,7 @@ library
                       , plutus-ledger-api
                       , prometheus
                       , psqueues
+                      , primitive
                       , random
                       , random-shuffle
                       , scientific
@@ -404,6 +406,7 @@ test-suite test
                       , cardano-ledger-allegra:{cardano-ledger-allegra,testlib}
                       , cardano-ledger-alonzo:{testlib}
                       , cardano-ledger-byron
+                      , cardano-ledger-dijkstra
                       , cardano-ledger-shelley:{cardano-ledger-shelley,testlib} >= 1.12.3.0
                       , cardano-db
                       , cardano-db-sync

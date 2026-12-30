@@ -99,6 +99,10 @@ createAndInsertBlocks blockCount =
               , blockVrfKey = Nothing
               , blockOpCert = Nothing
               , blockOpCertCounter = Nothing
+              , blockHasLeiosCert = False
+              , blockEbAnnouncementHash = Nothing
+              , blockEbAnnouncementSize = Nothing
+              , blockEbClosureSize = Nothing
               }
 
       blkId <- insertBlock newBlock
@@ -121,7 +125,7 @@ createAndInsertBlocks blockCount =
                   True
                   0
                   (DbLovelace 0)
-
+                  Nothing -- txParentTxId
             void $ insertTxOut (mkTxOutCore blkId txId)
             pure $ Just txId
       case (indx, mTxOutId) of

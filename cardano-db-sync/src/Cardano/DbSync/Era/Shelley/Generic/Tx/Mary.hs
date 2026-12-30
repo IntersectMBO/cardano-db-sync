@@ -51,6 +51,11 @@ fromMaryTx (blkIndex, tx) =
     , txVotingProcedure = []
     , txProposalProcedure = []
     , txTreasuryDonation = mempty -- Mary does not support treasury donations
+    , txSubTransactions = [] -- no nested transactions before Dijkstra
+    , txDirectDeposits = [] -- no direct deposits before Dijkstra
+    , txGuards = [] -- no transaction guards before Dijkstra
+    , txRequiredGuards = []
+    , txAccountBalanceIntervals = [] -- no balance assertions before Dijkstra
     }
   where
     txBody :: Core.TxBody Core.TopTx MaryEra

@@ -96,6 +96,27 @@ newtype MetaId = MetaId {getMetaId :: Int64}
 newtype WithdrawalId = WithdrawalId {getWithdrawalId :: Int64}
   deriving (Eq, Show, Ord)
 
+newtype TxAccountBalanceIntervalId = TxAccountBalanceIntervalId {getTxAccountBalanceIntervalId :: Int64}
+  deriving (Eq, Show, Ord)
+
+newtype TxGuardId = TxGuardId {getTxGuardId :: Int64}
+  deriving (Eq, Show, Ord)
+
+newtype TxRequiredGuardId = TxRequiredGuardId {getTxRequiredGuardId :: Int64}
+  deriving (Eq, Show, Ord)
+
+newtype DirectDepositId = DirectDepositId {getDirectDepositId :: Int64}
+  deriving (Eq, Show, Ord)
+
+newtype LeiosCertId = LeiosCertId {getLeiosCertId :: Int64}
+  deriving (Eq, Show, Ord)
+
+newtype LeiosCertSignerId = LeiosCertSignerId {getLeiosCertSignerId :: Int64}
+  deriving (Eq, Show, Ord)
+
+newtype LeiosCommitteeId = LeiosCommitteeId {getLeiosCommitteeId :: Int64}
+  deriving (Eq, Show, Ord)
+
 newtype ExtraMigrationsId = ExtraMigrationsId {getExtraMigrationsId :: Int64}
   deriving (Eq, Show, Ord)
 

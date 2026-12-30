@@ -6,15 +6,20 @@ module Test.Cardano.Db.Mock.UnifiedApi (
   withAlonzoFindLeaderAndSubmit,
   withBabbageFindLeaderAndSubmit,
   withConwayFindLeaderAndSubmit,
+  withDijkstraFindLeaderAndSubmit,
+  withDijkstraEbAndSubmit,
+  submitLeiosCert,
   withAlonzoFindLeaderAndSubmitTx,
   withBabbageFindLeaderAndSubmitTx,
   withConwayFindLeaderAndSubmitTx,
+  withDijkstraFindLeaderAndSubmitTx,
   withShelleyFindLeaderAndSubmit,
   withShelleyFindLeaderAndSubmitTx,
   getShelleyLedgerState,
   getAlonzoLedgerState,
   getBabbageLedgerState,
   getConwayLedgerState,
+  getDijkstraLedgerState,
   skipUntilNextEpoch,
   fillUntilNextEpoch,
   fillEpochs,
@@ -25,6 +30,7 @@ module Test.Cardano.Db.Mock.UnifiedApi (
   registerCommitteeCreds,
 ) where
 
+import Cardano.Crypto.Leios (LeiosCert)
 import Cardano.Ledger.Alonzo (AlonzoEra)
 import qualified Cardano.Ledger.Core as Core
 import Cardano.Mock.ChainSync.Server
@@ -38,6 +44,7 @@ import Data.Word (Word64)
 import Ouroboros.Consensus.Cardano.Block (
   BabbageEra,
   ConwayEra,
+  DijkstraEra,
   ShelleyEra,
  )
 import Ouroboros.Consensus.Ledger.Basics (LedgerState)
@@ -95,6 +102,35 @@ withConwayFindLeaderAndSubmit interpreter mockServer mkTxs = do
   txs' <- withConwayLedgerState interpreter mkTxs
   forgeNextFindLeaderAndSubmit interpreter mockServer (TxConway <$> txs')
 
+withDijkstraFindLeaderAndSubmit ::
+  Interpreter ->
+  ServerHandle IO CardanoBlock ->
+  (LedgerState (ShelleyBlock Praos2Standard DijkstraEra) EmptyMK -> Either ForgingError [Core.Tx Core.TopTx DijkstraEra]) ->
+  IO CardanoBlock
+withDijkstraFindLeaderAndSubmit interpreter mockServer mkTxs = do
+  txs' <- withDijkstraLedgerState interpreter mkTxs
+  forgeNextFindLeaderAndSubmit interpreter mockServer (TxDijkstra <$> txs')
+
+-- | Forge a block that announces an endorser block built from the second transaction
+-- list, and submit it.
+withDijkstraEbAndSubmit ::
+  Interpreter ->
+  ServerHandle IO CardanoBlock ->
+  (LedgerState (ShelleyBlock Praos2Standard DijkstraEra) EmptyMK -> Either ForgingError ([Core.Tx Core.TopTx DijkstraEra], [Core.Tx Core.TopTx DijkstraEra])) ->
+  IO CardanoBlock
+withDijkstraEbAndSubmit interpreter mockServer mkTxs = do
+  (txs', ebTxs) <- withDijkstraLedgerState interpreter mkTxs
+  blk <- forgeNextFindLeaderWithEb interpreter (TxDijkstra <$> txs') (TxDijkstra <$> ebTxs)
+  atomically $ addBlock mockServer blk
+  pure blk
+
+-- | Forge a block that certifies the endorser block its predecessor announced.
+submitLeiosCert :: Interpreter -> ServerHandle IO CardanoBlock -> LeiosCert -> IO CardanoBlock
+submitLeiosCert interpreter mockServer cert = do
+  blk <- forgeNextFindLeaderWithCert interpreter cert
+  atomically $ addBlock mockServer blk
+  pure blk
+
 withAlonzoFindLeaderAndSubmitTx ::
   Interpreter ->
   ServerHandle IO CardanoBlock ->
@@ -128,6 +164,18 @@ withConwayFindLeaderAndSubmitTx ::
   IO CardanoBlock
 withConwayFindLeaderAndSubmitTx interpreter mockServer mkTx =
   withConwayFindLeaderAndSubmit interpreter mockServer $ \st -> do
+    tx <- mkTx st
+    pure [tx]
+
+withDijkstraFindLeaderAndSubmitTx ::
+  Interpreter ->
+  ServerHandle IO CardanoBlock ->
+  ( LedgerState (ShelleyBlock Praos2Standard DijkstraEra) EmptyMK ->
+    Either ForgingError (Core.Tx Core.TopTx DijkstraEra)
+  ) ->
+  IO CardanoBlock
+withDijkstraFindLeaderAndSubmitTx interpreter mockServer mkTx =
+  withDijkstraFindLeaderAndSubmit interpreter mockServer $ \st -> do
     tx <- mkTx st
     pure [tx]
 
@@ -165,6 +213,9 @@ getBabbageLedgerState interpreter = withBabbageLedgerState interpreter Right
 
 getConwayLedgerState :: Interpreter -> IO (LedgerState (ShelleyBlock PraosStandard ConwayEra) EmptyMK)
 getConwayLedgerState interpreter = withConwayLedgerState interpreter Right
+
+getDijkstraLedgerState :: Interpreter -> IO (LedgerState (ShelleyBlock Praos2Standard DijkstraEra) EmptyMK)
+getDijkstraLedgerState interpreter = withDijkstraLedgerState interpreter Right
 
 skipUntilNextEpoch :: Interpreter -> ServerHandle IO CardanoBlock -> [TxEra] -> IO CardanoBlock
 skipUntilNextEpoch interpreter mockServer txsEra = do

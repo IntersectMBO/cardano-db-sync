@@ -60,7 +60,7 @@ import Ouroboros.Consensus.Config (TopLevelConfig, configCodec)
 import Ouroboros.Consensus.Ledger.Abstract (ApplyBlock)
 import qualified Ouroboros.Consensus.Ledger.Extended as Consensus
 import Ouroboros.Consensus.Ledger.Query (BlockQuery, BlockSupportsLedgerQuery, QueryFootprint (..), ShowQuery)
-import Ouroboros.Consensus.Ledger.SupportsMempool (ApplyTxErr, GenTx, TxId)
+import Ouroboros.Consensus.Ledger.SupportsMempool (ApplyTxErr, GenTx, LocalTxMonitorTx, TxId)
 import Ouroboros.Consensus.Ledger.SupportsProtocol (LedgerSupportsProtocol)
 import Ouroboros.Consensus.Network.NodeToClient (Apps (..), Codecs' (..), DefaultCodecs)
 import qualified Ouroboros.Consensus.Network.NodeToClient as NTC
@@ -191,6 +191,7 @@ type MockServerConstraint blk =
   , SupportedNetworkProtocolVersion blk
   , EncodeDisk blk blk
   , ShowProxy (TxId (GenTx blk))
+  , ShowProxy (LocalTxMonitorTx blk)
   )
 
 forkServerThread ::

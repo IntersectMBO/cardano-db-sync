@@ -38,7 +38,7 @@ import Cardano.Db.Schema.Types (utcTimeAsTimestampDecoder)
 import Cardano.Db.Schema.Variants (TxOutVariantType)
 import Cardano.Db.Statement.EpochAndProtocol (deleteEpochFinalizedFromEpoch)
 import Cardano.Db.Statement.Function.Core (ResultType (..), ResultTypeBulk (..), runSession, runSessionEntity)
-import Cardano.Db.Statement.Function.Delete (deleteWhereCount)
+import Cardano.Db.Statement.Function.Delete (deleteWhereCount, parameterisedDeleteWhere)
 import Cardano.Db.Statement.Function.Insert (insert, insertCheckUnique)
 import Cardano.Db.Statement.Function.InsertBulk (insertBulk, insertBulkJsonb)
 import Cardano.Db.Statement.Function.Query (adaSumDecoder, countAll, parameterisedCountWhere)
@@ -1451,6 +1451,84 @@ insertWithdrawalStmt =
 
 insertWithdrawal :: HasCallStack => SCB.Withdrawal -> DbM Id.WithdrawalId
 insertWithdrawal withdrawal = runSession mkDbCallStack $ HsqlSes.statement withdrawal insertWithdrawalStmt
+
+insertTxAccountBalanceIntervalStmt :: HsqlStmt.Statement SCB.TxAccountBalanceInterval Id.TxAccountBalanceIntervalId
+insertTxAccountBalanceIntervalStmt =
+  insert
+    SCB.txAccountBalanceIntervalEncoder
+    (WithResult $ HsqlD.singleRow $ Id.idDecoder Id.TxAccountBalanceIntervalId)
+
+insertTxAccountBalanceInterval :: HasCallStack => SCB.TxAccountBalanceInterval -> DbM Id.TxAccountBalanceIntervalId
+insertTxAccountBalanceInterval interval =
+  runSession mkDbCallStack $ HsqlSes.statement interval insertTxAccountBalanceIntervalStmt
+
+insertTxGuardStmt :: HsqlStmt.Statement SCB.TxGuard Id.TxGuardId
+insertTxGuardStmt =
+  insert
+    SCB.txGuardEncoder
+    (WithResult $ HsqlD.singleRow $ Id.idDecoder Id.TxGuardId)
+
+insertTxGuard :: HasCallStack => SCB.TxGuard -> DbM Id.TxGuardId
+insertTxGuard txGuard = runSession mkDbCallStack $ HsqlSes.statement txGuard insertTxGuardStmt
+
+insertTxRequiredGuardStmt :: HsqlStmt.Statement SCB.TxRequiredGuard Id.TxRequiredGuardId
+insertTxRequiredGuardStmt =
+  insert
+    SCB.txRequiredGuardEncoder
+    (WithResult $ HsqlD.singleRow $ Id.idDecoder Id.TxRequiredGuardId)
+
+insertTxRequiredGuard :: HasCallStack => SCB.TxRequiredGuard -> DbM Id.TxRequiredGuardId
+insertTxRequiredGuard txGuard = runSession mkDbCallStack $ HsqlSes.statement txGuard insertTxRequiredGuardStmt
+
+insertDirectDepositStmt :: HsqlStmt.Statement SCB.DirectDeposit Id.DirectDepositId
+insertDirectDepositStmt =
+  insert
+    SCB.directDepositEncoder
+    (WithResult $ HsqlD.singleRow $ Id.idDecoder Id.DirectDepositId)
+
+insertDirectDeposit :: HasCallStack => SCB.DirectDeposit -> DbM Id.DirectDepositId
+insertDirectDeposit directDeposit = runSession mkDbCallStack $ HsqlSes.statement directDeposit insertDirectDepositStmt
+
+insertLeiosCertStmt :: HsqlStmt.Statement SCB.LeiosCert Id.LeiosCertId
+insertLeiosCertStmt =
+  insert
+    SCB.leiosCertEncoder
+    (WithResult $ HsqlD.singleRow $ Id.idDecoder Id.LeiosCertId)
+
+insertLeiosCert :: HasCallStack => SCB.LeiosCert -> DbM Id.LeiosCertId
+insertLeiosCert leiosCert = runSession mkDbCallStack $ HsqlSes.statement leiosCert insertLeiosCertStmt
+
+insertLeiosCertSignerStmt :: HsqlStmt.Statement SCB.LeiosCertSigner Id.LeiosCertSignerId
+insertLeiosCertSignerStmt =
+  insert
+    SCB.leiosCertSignerEncoder
+    (WithResult $ HsqlD.singleRow $ Id.idDecoder Id.LeiosCertSignerId)
+
+insertLeiosCertSigner :: HasCallStack => SCB.LeiosCertSigner -> DbM Id.LeiosCertSignerId
+insertLeiosCertSigner signer = runSession mkDbCallStack $ HsqlSes.statement signer insertLeiosCertSignerStmt
+
+insertLeiosCommitteeStmt :: HsqlStmt.Statement SCB.LeiosCommittee Id.LeiosCommitteeId
+insertLeiosCommitteeStmt =
+  insert
+    SCB.leiosCommitteeEncoder
+    (WithResult $ HsqlD.singleRow $ Id.idDecoder Id.LeiosCommitteeId)
+
+insertLeiosCommittee :: HasCallStack => SCB.LeiosCommittee -> DbM Id.LeiosCommitteeId
+insertLeiosCommittee committee = runSession mkDbCallStack $ HsqlSes.statement committee insertLeiosCommitteeStmt
+
+-- | Drop the committee rows recorded for an epoch. At an epoch boundary the authoritative
+-- committee replaces the provisional look-ahead written for the same epoch one boundary
+-- earlier.
+deleteLeiosCommitteeForEpoch :: HasCallStack => Word64 -> DbM ()
+deleteLeiosCommitteeForEpoch epochNo =
+  runSession mkDbCallStack $
+    HsqlSes.statement
+      epochNo
+      ( parameterisedDeleteWhere @SCB.LeiosCommittee
+          "epoch_no"
+          "="
+          (HsqlE.param $ HsqlE.nonNullable $ fromIntegral >$< HsqlE.int4)
+      )
 
 --------------------------------------------------------------------------------
 -- Statement for querying withdrawals with non-null redeemer_id

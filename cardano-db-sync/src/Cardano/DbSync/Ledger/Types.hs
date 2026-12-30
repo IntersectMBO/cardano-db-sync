@@ -64,7 +64,7 @@ import Prelude (id)
 --------------------------------------------------------------------------
 
 -- | Consensus StateRef type used for snapshot operations.
-type ConsensusStateRef = Consensus.StateRef IO ExtLedgerState CardanoBlock
+type ConsensusStateRef = Consensus.StateRef IO CardanoBlock
 
 data HasLedgerEnv = HasLedgerEnv
   { leTrace :: !(Trace IO LogMessage)
@@ -113,7 +113,7 @@ data CardanoLedgerState = CardanoLedgerState
 -- | Full state with handle, used during block application and snapshotting.
 data DbSyncStateRef = DbSyncStateRef
   { srState :: !CardanoLedgerState
-  , srTables :: !(LedgerTablesHandle IO ExtLedgerState CardanoBlock)
+  , srTables :: !(LedgerTablesHandle IO CardanoBlock)
   , srCanClose :: !(StrictTVar IO Bool)
   }
 
@@ -178,6 +178,9 @@ data ApplyResult = ApplyResult
   , apPoolsRegistered :: !(Set.Set PoolKeyHash) -- registered before the block application
   , apNewEpoch :: !(Strict.Maybe Generic.NewEpoch) -- Only Just for a single block at the epoch boundary
   , apOldLedger :: !(Strict.Maybe CardanoLedgerState)
+  , -- The state after the block was applied. Needed at an epoch boundary: the Leios
+    -- committee that governs the epoch being entered only exists in the post-tick state.
+    apNewLedger :: !(Strict.Maybe CardanoLedgerState)
   , apDeposits :: !(Strict.Maybe Generic.Deposits) -- The current required deposits
   , apSlotDetails :: !SlotDetails
   , apStakeSlice :: !Generic.StakeSliceRes
@@ -194,6 +197,7 @@ defaultApplyResult slotDetails =
     , apPoolsRegistered = Set.empty
     , apNewEpoch = Strict.Nothing
     , apOldLedger = Strict.Nothing
+    , apNewLedger = Strict.Nothing
     , apDeposits = Strict.Nothing
     , apSlotDetails = slotDetails
     , apStakeSlice = Generic.NoSlices

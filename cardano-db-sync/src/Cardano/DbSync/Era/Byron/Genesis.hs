@@ -108,6 +108,10 @@ insertValidateByronGenesisDist syncEnv dbEnv (NetworkName networkName) cfg = do
                     DB.blockVrfKey = Nothing
                   , DB.blockOpCert = Nothing
                   , DB.blockOpCertCounter = Nothing
+                  , DB.blockHasLeiosCert = False
+                  , DB.blockEbAnnouncementHash = Nothing
+                  , DB.blockEbAnnouncementSize = Nothing
+                  , DB.blockEbClosureSize = Nothing
                   }
           mapM_ (insertTxOutsByron syncEnv disInOut bid) $ genesisTxos cfg
           liftIO . logInfo tracer $
@@ -224,6 +228,7 @@ insertTxOutsByron syncEnv disInOut blkId (address, value) = do
               , DB.txValidContract = True
               , DB.txScriptSize = 0
               , DB.txTreasuryDonation = DB.DbLovelace 0
+              , DB.txParentTxId = Nothing
               }
       --
       unless disInOut $

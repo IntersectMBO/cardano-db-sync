@@ -72,6 +72,11 @@ fromConwayTx ioExtraPlutus mprices (blkIndex, tx) =
     , txVotingProcedure = Map.toList $ fmap (Map.toList . fmap VotingC) (unVotingProcedures $ ctbVotingProcedures txBody)
     , txProposalProcedure = zipWith mkProposalIndex [0 ..] $ map ProposalC $ toList $ ctbProposalProcedures txBody
     , txTreasuryDonation = ctbTreasuryDonation txBody
+    , txSubTransactions = [] -- no nested transactions before Dijkstra
+    , txDirectDeposits = [] -- no direct deposits before Dijkstra
+    , txGuards = [] -- no transaction guards before Dijkstra
+    , txRequiredGuards = []
+    , txAccountBalanceIntervals = [] -- no balance assertions before Dijkstra
     }
   where
     txBody :: Core.TxBody Core.TopTx ConwayEra

@@ -17,6 +17,8 @@ module Cardano.Mock.Forging.Interpreter (
   initInterpreter,
   withInterpreter,
   forgeNextFindLeader,
+  forgeNextFindLeaderWithEb,
+  forgeNextFindLeaderWithCert,
   forgeNext,
   forgeNextAfter,
   rollbackInterpreter,
@@ -29,11 +31,13 @@ module Cardano.Mock.Forging.Interpreter (
   forgeWithMetadata,
   withBabbageLedgerState,
   withConwayLedgerState,
+  withDijkstraLedgerState,
   withAlonzoLedgerState,
   withShelleyLedgerState,
   mkTxId,
 ) where
 
+import Cardano.Crypto.Leios (LeiosCert)
 import Cardano.Ledger.Core (txIdTx)
 import qualified Cardano.Ledger.Core as Core
 import qualified Cardano.Ledger.Shelley.API.Mempool as Ledger
@@ -43,6 +47,7 @@ import Cardano.Mock.ChainDB
 import qualified Cardano.Mock.Forging.Tx.Alonzo as Alonzo
 import qualified Cardano.Mock.Forging.Tx.Babbage as Babbage
 import qualified Cardano.Mock.Forging.Tx.Conway as Conway
+import qualified Cardano.Mock.Forging.Tx.Dijkstra as Dijkstra
 import qualified Cardano.Mock.Forging.Tx.Shelley as Shelley
 import Cardano.Mock.Forging.Types
 import Cardano.Prelude (bimap, panic, textShow, throwIO)
@@ -80,6 +85,7 @@ import Ouroboros.Consensus.Cardano.Block (
   AlonzoEra,
   BabbageEra,
   ConwayEra,
+  DijkstraEra,
   LedgerState (..),
   ShelleyEra,
  )
@@ -310,6 +316,7 @@ forgeWithStakeCreds inter = do
     LedgerStateAlonzo sta -> either throwIO (pure . TxAlonzo) $ Alonzo.mkDCertTxPools sta
     LedgerStateBabbage stb -> either throwIO (pure . TxBabbage) $ Babbage.mkDCertTxPools stb
     LedgerStateConway stc -> either throwIO (pure . TxConway) $ Conway.mkDCertTxPools stc
+    LedgerStateDijkstra std -> either throwIO (pure . TxDijkstra) $ Dijkstra.mkDCertTxPools std
     _ -> throwIO UnexpectedEra
   forgeNextFindLeader inter [tx]
 
@@ -335,6 +342,9 @@ forgeWithMetadata inter = do
         LedgerStateConway _ ->
           TxConway $
             Conway.mkDummyTxWithSlot slotNo
+        LedgerStateDijkstra _ ->
+          TxDijkstra $
+            Dijkstra.mkDummyTxWithSlot slotNo
         _ -> panic "forgeWithMetadata: unexpected era"
   forgeNextFindLeader inter [tx]
 
@@ -348,6 +358,28 @@ forgeNextFindLeader :: Interpreter -> [TxEra] -> IO CardanoBlock
 forgeNextFindLeader interpreter txes =
   forgeNextLeaders interpreter txes $ Map.elems (interpForging interpreter)
 
+-- | Forge a block that announces an endorser block built from the given transactions.
+forgeNextFindLeaderWithEb :: Interpreter -> [TxEra] -> [TxEra] -> IO CardanoBlock
+forgeNextFindLeaderWithEb interpreter txes ebTxes =
+  forgeNextLeadersWith interpreter (LeiosExtras ebTxes Nothing) txes $
+    Map.elems (interpForging interpreter)
+
+-- | Forge a block that certifies the endorser block its predecessor announced. Such a
+-- block carries no transactions of its own.
+forgeNextFindLeaderWithCert :: Interpreter -> LeiosCert -> IO CardanoBlock
+forgeNextFindLeaderWithCert interpreter cert =
+  forgeNextLeadersWith interpreter (LeiosExtras [] (Just cert)) [] $
+    Map.elems (interpForging interpreter)
+
+-- | What a forged block carries beyond its own transactions.
+data LeiosExtras = LeiosExtras
+  { leEbTxs :: ![TxEra]
+  , leCert :: !(Maybe LeiosCert)
+  }
+
+noLeiosExtras :: LeiosExtras
+noLeiosExtras = LeiosExtras [] Nothing
+
 forgeNext :: Interpreter -> MockBlock -> IO CardanoBlock
 forgeNext interpreter testBlock =
   case Map.lookup (unNodeId $ node testBlock) (interpForging interpreter) of
@@ -355,7 +387,11 @@ forgeNext interpreter testBlock =
     Just forging -> forgeNextLeaders interpreter (txs testBlock) [forging]
 
 forgeNextLeaders :: Interpreter -> [TxEra] -> [BlockForging IO CardanoBlock] -> IO CardanoBlock
-forgeNextLeaders interpreter txes possibleLeaders = do
+forgeNextLeaders interpreter = forgeNextLeadersWith interpreter noLeiosExtras
+
+forgeNextLeadersWith ::
+  Interpreter -> LeiosExtras -> [TxEra] -> [BlockForging IO CardanoBlock] -> IO CardanoBlock
+forgeNextLeadersWith interpreter extras txes possibleLeaders = do
   interState <- getCurrentInterpreterState interpreter
   (blk, fingerprint) <- tryOrValidateSlot interState possibleLeaders
   let !chain' = extendChainDB (istChain interState) blk
@@ -413,20 +449,25 @@ forgeNextLeaders interpreter txes possibleLeaders = do
                   (forgetLedgerTables ledgerState')
 
           validatedTxs <- throwLeftIO $ traverse (mkValidated cfg stowedSt currentSlot) txes
+          validatedEbTxs <-
+            throwLeftIO $ traverse (mkValidated cfg stowedSt currentSlot) (leEbTxs extras)
 
           !blk <-
-            Block.forgeBlock
-              blockForging
-              Block.ForgeBlockArgs
-                { Block.fbConfig = cfg
-                , Block.fbCurrentBlockNo = istNextBlockNo interState
-                , Block.fbCurrentSlotNo = currentSlot
-                , -- db-sync's mock chain never produces Peras certificates.
-                  Block.fbPerasCert = Nothing
-                , Block.fbCurrentTickedLedgerState = forgetLedgerTables tickedLedgerSt
-                , Block.fbTxs = validatedTxs
-                , Block.fbIsLeader = proof
-                }
+            Block.rankingBlock
+              <$> Block.forgeBlock
+                blockForging
+                Block.ForgeBlockArgs
+                  { Block.fbConfig = cfg
+                  , Block.fbCurrentBlockNo = istNextBlockNo interState
+                  , Block.fbCurrentSlotNo = currentSlot
+                  , -- db-sync's mock chain never produces Peras certificates.
+                    Block.fbPerasCert = Nothing
+                  , Block.fbCurrentTickedLedgerState = forgetLedgerTables tickedLedgerSt
+                  , Block.fbTxs = validatedTxs
+                  , Block.fbEbTxs = validatedEbTxs
+                  , Block.fbIsLeader = proof
+                  , Block.fbLeiosCert = leCert extras
+                  }
 
           (blk,) <$> throwLeftIO (addOrValidateSlot interpreter (istFingerprint interState) blk)
 
@@ -541,6 +582,7 @@ getCurrentEpoch inter = do
     LedgerStateAlonzo st -> pure $ nesEL $ shelleyLedgerState st
     LedgerStateBabbage st -> pure $ nesEL $ shelleyLedgerState st
     LedgerStateConway st -> pure $ nesEL $ shelleyLedgerState st
+    LedgerStateDijkstra st -> pure $ nesEL $ shelleyLedgerState st
     _ -> throwIO UnexpectedEra
 
 getCurrentSlot :: Interpreter -> IO SlotNo
@@ -569,6 +611,18 @@ withConwayLedgerState inter mk = do
       Right a -> pure a
       Left err -> throwIO err
     _ -> throwIO ExpectedConwayState
+
+withDijkstraLedgerState ::
+  Interpreter ->
+  (LedgerState (ShelleyBlock Praos2Standard DijkstraEra) EmptyMK -> Either ForgingError a) ->
+  IO a
+withDijkstraLedgerState inter mk = do
+  st <- getCurrentLedgerState inter
+  case ledgerState st of
+    LedgerStateDijkstra sta -> case mk sta of
+      Right a -> pure a
+      Left err -> throwIO err
+    _ -> throwIO ExpectedDijkstraState
 
 withAlonzoLedgerState ::
   Interpreter ->
@@ -600,6 +654,7 @@ mkTxId txe =
     TxAlonzo tx -> txIdTx @AlonzoEra tx
     TxBabbage tx -> txIdTx @BabbageEra tx
     TxConway tx -> txIdTx @ConwayEra tx
+    TxDijkstra tx -> txIdTx @DijkstraEra tx
     TxShelley tx -> txIdTx @ShelleyEra tx
 
 -- | Build a 'Validated' transaction for the forger without running the LEDGER rule.
@@ -656,6 +711,19 @@ mkValidated cfg st slot txe =
                       Z $
                         Consensus.WrapValidatedGenTx $
                           validated cfgConway sta tx
+    (TxDijkstra tx, LedgerStateDijkstra sta) ->
+      Right $
+        wrap $
+          S $
+            S $
+              S $
+                S $
+                  S $
+                    S $
+                      S $
+                        Z $
+                          Consensus.WrapValidatedGenTx $
+                            validated cfgDijkstra sta tx
     -- A transaction can only be annotated against a ledger state of its own era.
     _otherwise -> Left UnexpectedEra
   where
@@ -675,6 +743,7 @@ mkValidated cfg st slot txe =
     cfgAlonzo = hd (tl (tl (tl (tl eraCfgs))))
     cfgBabbage = hd (tl (tl (tl (tl (tl eraCfgs)))))
     cfgConway = hd (tl (tl (tl (tl (tl (tl eraCfgs))))))
+    cfgDijkstra = hd (tl (tl (tl (tl (tl (tl (tl eraCfgs)))))))
 
     validated ::
       ShelleyBasedEra era =>

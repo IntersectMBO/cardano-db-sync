@@ -51,10 +51,12 @@ import qualified Cardano.Ledger.Alonzo.PParams as Alonzo
 import Cardano.Ledger.Alonzo.Scripts
 import Cardano.Ledger.BaseTypes (StrictMaybe)
 import qualified Cardano.Ledger.BaseTypes as Ledger
+import qualified Cardano.Ledger.Block as LedgerBlock
 import Cardano.Ledger.Coin
 import Cardano.Ledger.Conway.Core as Shelley
 import Cardano.Ledger.Conway.Governance
 import qualified Cardano.Ledger.Conway.Governance as Shelley
+import qualified Cardano.Ledger.Core as LedgerCore
 import Cardano.Ledger.Shelley.AdaPots (AdaPots (..), sumAdaPots)
 import qualified Cardano.Ledger.Shelley.LedgerState as Shelley
 import Cardano.Logging (Trace)
@@ -66,6 +68,7 @@ import Cardano.Slotting.Slot (
   WithOrigin (..),
   fromWithOrigin,
  )
+import qualified Codec.CBOR.Write as CBOR
 import Control.Concurrent.Class.MonadSTM.Strict (
   atomically,
   newTVarIO,
@@ -78,6 +81,7 @@ import qualified Data.ByteString.Base16 as Base16
 import qualified Data.ByteString.Char8 as BS
 import qualified Data.ByteString.Short as SBS
 import qualified Data.List as List
+import qualified Data.List.NonEmpty as NE
 import qualified Data.Map.Strict as Map
 import Data.Sequence.Strict (StrictSeq (..))
 import qualified Data.Sequence.Strict as SSeq
@@ -93,8 +97,14 @@ import Ouroboros.Consensus.Block (
   blockIsEBB,
   blockPrevHash,
  )
+import Ouroboros.Consensus.Block.SupportsLeios (
+  applyEndorserBlock,
+  blockLeiosCert,
+  inlineEndorserBlockTxs,
+  ledgerAnnouncedLeiosPoint,
+ )
 import Ouroboros.Consensus.BlockchainTime.WallClock.Types (SystemStart (..))
-import Ouroboros.Consensus.Cardano.Block (ConwayEra, DijkstraEra, LedgerState (..))
+import Ouroboros.Consensus.Cardano.Block (ConwayEra, DijkstraEra, HardForkBlock (..), LedgerState (..))
 import Ouroboros.Consensus.Cardano.CanHardFork ()
 import Ouroboros.Consensus.Config (TopLevelConfig (..), configCodec, configLedger)
 import Ouroboros.Consensus.HardFork.Abstract
@@ -105,8 +115,22 @@ import qualified Ouroboros.Consensus.HardFork.History as History
 import Ouroboros.Consensus.Ledger.Abstract (LedgerResult)
 import qualified Ouroboros.Consensus.Ledger.Abstract as Consensus
 import Ouroboros.Consensus.Ledger.Extended (ExtLedgerCfg (..), ExtLedgerState (..))
-import Ouroboros.Consensus.Ledger.Tables (EmptyMK)
-import Ouroboros.Consensus.Ledger.Tables.Utils (forgetLedgerTables)
+import Ouroboros.Consensus.Ledger.Tables (DiffMK, EmptyMK, ReadLedgerTables, ValuesMK)
+import Ouroboros.Consensus.Ledger.Tables.Utils (
+  applyDiffs,
+  calculateDifference,
+  forgetLedgerTables,
+  prependDiffs,
+  trackingToDiffs,
+ )
+import Ouroboros.Consensus.Leios.Types (
+  LeiosPoint (..),
+  LeiosTx (..),
+  SerialisedEndorserBlock (..),
+  encodeEndorserBlock,
+  endorserBlockFromTxBytes,
+  hashSerialisedEndorserBlock,
+ )
 import qualified Ouroboros.Consensus.Node.ProtocolInfo as Consensus
 import Ouroboros.Consensus.Shelley.Ledger.Block
 import qualified Ouroboros.Consensus.Shelley.Ledger.Ledger as Consensus
@@ -115,7 +139,7 @@ import Ouroboros.Consensus.Storage.LedgerDB.V2.Backend hiding (Trace)
 import qualified Ouroboros.Consensus.Storage.LedgerDB.V2.InMemory as InMem
 import qualified Ouroboros.Consensus.Storage.LedgerDB.V2.LSM as LSM
 import Ouroboros.Consensus.Storage.LedgerDB.V2.LedgerSeq hiding (StateRef)
-import Ouroboros.Network.Block (HeaderHash, pointSlot)
+import Ouroboros.Network.Block (HeaderHash, Serialised (..), pointSlot)
 import System.FS.API (SomeHasFS (..), mkFsPath)
 import System.FS.API.Types (MountPoint (..))
 import System.FS.IO (ioHasFS)
@@ -182,7 +206,7 @@ mkHasLedgerEnv trce protoInfo dir nw maxLovelaceSupply systemStart syncOptions b
       res <-
         runWithTempRegistry $
           (,())
-            <$> mkResources (Proxy @CardanoBlock) Tracer.nullTracer InMem.InMemArgs someHasFS
+            <$> mkResources (Proxy @CardanoBlock) Tracer.nullTracer (NumOfDiskSnapshots 3) InMem.InMemArgs someHasFS
       let sm = snapshotManager (Proxy @CardanoBlock) res codecConfig snapTracer someHasFS
           ig = do
             let initState = Consensus.pInfoInitLedger protoInfo
@@ -216,7 +240,7 @@ mkHasLedgerEnv trce protoInfo dir nw maxLovelaceSupply systemStart syncOptions b
       res <-
         runWithTempRegistry $
           (,())
-            <$> mkResources (Proxy @CardanoBlock) Tracer.nullTracer args someHasFS
+            <$> mkResources (Proxy @CardanoBlock) Tracer.nullTracer (NumOfDiskSnapshots 3) args someHasFS
       let sm = snapshotManager (Proxy @CardanoBlock) res codecConfig snapTracer someHasFS
           ig = do
             let initState = Consensus.pInfoInitLedger protoInfo
@@ -322,6 +346,7 @@ applyBlock env blk = do
             , apPoolsRegistered = getRegisteredPools oldCls
             , apNewEpoch = maybeToStrict newEpoch
             , apOldLedger = Strict.Just oldCls
+            , apNewLedger = Strict.Just newState
             , apDeposits = maybeToStrict $ Generic.getDeposits newLedgerState
             , apSlotDetails = details
             , apStakeSlice = getStakeSlice env newState False
@@ -557,36 +582,36 @@ tickThenReapplyCheckHash env cfg block = do
       restrictedTables <- read (srTables oldRef) (clsState oldCls) keys
       -- Attach the tables to the ledger state and apply the block
       let ledgerState' = Consensus.withLedgerTables (clsState oldCls) restrictedTables
-          newLedgerResult =
-            Consensus.tickThenReapplyLedgerResult Consensus.ComputeLedgerEvents cfg block ledgerState'
-          newLedgerState = forgetLedgerTables $ Consensus.lrResult newLedgerResult
-          isNewEpoch = case (ledgerEpochNo env (clsState oldCls), ledgerEpochNo env newLedgerState) of
-            (Right oldE, Right newE) -> oldE /= newE
-            _ -> False
-          !newEpochBlockNo = applyToEpochBlockNo (isByronLedger newLedgerState) isNewEpoch (clsEpochBlockNo oldCls)
-          -- Build pure CardanoLedgerState from result
-          newCls =
-            fmap
-              ( \stt ->
-                  CardanoLedgerState
-                    { clsState = forgetLedgerTables stt
-                    , clsEpochBlockNo = newEpochBlockNo
-                    }
-              )
-              newLedgerResult
-      -- Push diffs to the new handle
-      newHandle <- duplicateWithDiffs (srTables oldRef) (clsState oldCls) (Consensus.lrResult newLedgerResult)
-      -- Create new DbSyncStateRef and push to LedgerDB
-      canClose <- newTVarIO True
-      let !newRef =
-            DbSyncStateRef
-              { srState = Consensus.lrResult newCls
-              , srTables = newHandle
-              , srCanClose = canClose
-              }
-      let (!ledgerDB', !prunedRefs) = pushLedgerDB ledgerDB newRef
-      atomically $ writeTVar (leStateVar env) (Strict.Just ledgerDB')
-      pure $ Right (oldRef, newCls, prunedRefs)
+      reapplied <- reapplyWithLeiosClosure cfg (read (srTables oldRef) (clsState oldCls)) block ledgerState'
+      for reapplied $ \newLedgerResult -> do
+        let newLedgerState = forgetLedgerTables $ Consensus.lrResult newLedgerResult
+            isNewEpoch = case (ledgerEpochNo env (clsState oldCls), ledgerEpochNo env newLedgerState) of
+              (Right oldE, Right newE) -> oldE /= newE
+              _ -> False
+            !newEpochBlockNo = applyToEpochBlockNo (isByronLedger newLedgerState) isNewEpoch (clsEpochBlockNo oldCls)
+            -- Build pure CardanoLedgerState from result
+            newCls =
+              fmap
+                ( \stt ->
+                    CardanoLedgerState
+                      { clsState = forgetLedgerTables stt
+                      , clsEpochBlockNo = newEpochBlockNo
+                      }
+                )
+                newLedgerResult
+        -- Push diffs to the new handle
+        newHandle <- duplicateWithDiffs (srTables oldRef) (clsState oldCls) (Consensus.lrResult newLedgerResult)
+        -- Create new DbSyncStateRef and push to LedgerDB
+        canClose <- newTVarIO True
+        let !newRef =
+              DbSyncStateRef
+                { srState = Consensus.lrResult newCls
+                , srTables = newHandle
+                , srCanClose = canClose
+                }
+        let (!ledgerDB', !prunedRefs) = pushLedgerDB ledgerDB newRef
+        atomically $ writeTVar (leStateVar env) (Strict.Just ledgerDB')
+        pure (oldRef, newCls, prunedRefs)
     else
       pure . Left $
         SNErrLedgerState $
@@ -609,6 +634,89 @@ tickThenReapplyCheckHash env cfg block = do
                 renderByteArray (SBS.fromShort . Consensus.getOneEraHash $ blockHash block)
             , "."
             ]
+
+-- | The ChainSync server hands out a certifying block with its EB closure
+-- inlined as the body, but the node applies the closure to the /unticked/
+-- parent state and then the block with its on-wire empty body. Ticking first
+-- diverges from the node whenever a certifying block opens an epoch.
+--
+-- 'applyEndorserBlock' drops the closure's per-tx ledger events, so closure txs
+-- get no 'LedgerDeposits' and 'insertTx' falls back to deriving the deposit.
+reapplyWithLeiosClosure ::
+  ExtLedgerCfg CardanoBlock ->
+  ReadLedgerTables IO CardanoBlock ->
+  CardanoBlock ->
+  ExtLedgerState CardanoBlock ValuesMK ->
+  IO (Either SyncNodeError (LedgerResult CardanoBlock (ExtLedgerState CardanoBlock DiffMK)))
+reapplyWithLeiosClosure cfg readTables block st =
+  case blockLeiosCert block of
+    Nothing -> pure . Right $ tickThenReapply block st
+    Just _ -> case (ledgerAnnouncedLeiosPoint (ledgerState st), inlinedEndorserBlock block) of
+      -- Unreachable on a valid chain: BBODY rejects a certificate with no
+      -- announcement pending. Kept because this is the reapply path, where that
+      -- predicate is skipped, so the only state saying an endorser block was
+      -- announced is our own -- and the rebuild below is checked against it.
+      (Nothing, _) ->
+        pure . Left . SNErrLedgerState $
+          "Certifying block with no endorser block announced: " <> blockHashStr
+      -- The ChainSync server disconnects rather than send a certifying block
+      -- without its closure, but applying one would silently drop the EB's txs.
+      (_, Nothing) ->
+        pure . Left . SNErrLedgerState $ "Certifying block without its EB closure: " <> blockHashStr
+      -- The references are derived from the inlined transactions, so they agree
+      -- with them by construction and cannot catch a mis-rebuild. The
+      -- announcement is the only independent witness.
+      (Just announced, Just closure)
+        | hashSerialisedEndorserBlock (serialisedEndorsement closure) /= pointEbHash announced ->
+            pure . Left . SNErrLedgerState $
+              "Rebuilt endorser block does not match the announcement for certifying block "
+                <> blockHashStr
+      (_, Just closure) ->
+        applyEndorserBlock ledgerCfg readTables closure (forgetLedgerTables (ledgerState st)) >>= \case
+          Left err ->
+            pure . Left . SNErrLedgerState $
+              "applyEndorserBlock failed for certifying block " <> blockHashStr <> ": " <> show err
+          Right (closureDiff, _txsTotals) ->
+            -- The block as it is on the chain: a certifying block carries no
+            -- transactions of its own, so reapply it with the body emptied.
+            case inlineEndorserBlockTxs emptyClosure block of
+              Left err ->
+                pure . Left . SNErrLedgerState $
+                  "Could not empty the body of certifying block " <> blockHashStr <> ": " <> show err
+              Right bareBlock ->
+                let afterClosure = applyDiffs (ledgerState st) closureDiff
+                    closureDiff' = trackingToDiffs $ calculateDifference (ledgerState st) afterClosure
+                 in pure . Right $
+                      prependDiffs closureDiff'
+                        <$> tickThenReapply bareBlock st {ledgerState = afterClosure}
+  where
+    ledgerCfg = configLedger $ getExtLedgerCfg cfg
+    blockHashStr = Text.unpack . renderByteArray . SBS.fromShort . Consensus.getOneEraHash $ blockHash block
+    tickThenReapply = Consensus.tickThenReapplyLedgerResult Consensus.ComputeLedgerEvents cfg
+    emptyClosure = MkSerialisedEndorserBlock (Serialised mempty) []
+
+-- | Rebuild the endorser block whose transactions the ChainSync server inlined
+-- into a certifying block's body. The server replaces the body with the EB's
+-- transactions in reference order, and a reference is just a transaction's
+-- Leios hash and the length of its bytes, so the references follow from the
+-- body alone.
+inlinedEndorserBlock :: CardanoBlock -> Maybe SerialisedEndorserBlock
+inlinedEndorserBlock block = case block of
+  BlockDijkstra blk -> do
+    txsBytes <- NE.nonEmpty (dijkstraTxBytes blk)
+    let eb = endorserBlockFromTxBytes txsBytes
+    pure $
+      MkSerialisedEndorserBlock
+        (Serialised . CBOR.toLazyByteString $ encodeEndorserBlock eb)
+        (MkLeiosTx <$> NE.toList txsBytes)
+  _ -> Nothing
+  where
+    dijkstraTxBytes blk =
+      -- The bytes as they were diffused, not a re-encoding: the EB's references
+      -- hash exactly these, and consensus takes them the same way.
+      map LedgerCore.originalBytes
+        . toList
+        $ LedgerBlock.blockBody (shelleyBlockRaw blk) ^. LedgerCore.txSeqBlockBodyL
 
 getHeaderHash :: HeaderHash CardanoBlock -> ByteString
 getHeaderHash bh = SBS.fromShort (Consensus.getOneEraHash bh)

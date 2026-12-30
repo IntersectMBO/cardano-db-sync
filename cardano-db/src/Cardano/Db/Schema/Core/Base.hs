@@ -36,6 +36,8 @@ import Cardano.Db.Types (
   dbLovelaceDecoder,
   dbLovelaceEncoder,
   dbWord64ValueEncoder,
+  maybeDbLovelaceDecoder,
+  maybeDbLovelaceEncoder,
   maybeDbWord64Decoder,
   maybeDbWord64Encoder,
   scriptPurposeEncoder,
@@ -76,6 +78,17 @@ data Block = Block
   , blockVrfKey :: !(Maybe Text)
   , blockOpCert :: !(Maybe ByteString) -- sqltype=hash32type
   , blockOpCertCounter :: !(Maybe Word64) -- sqltype=hash63type
+  -- New for Dijkstra
+  , blockHasLeiosCert :: !Bool -- Whether the block body carries a Leios certificate.
+  , -- The endorser-block references announcement made by this block's header, if any. A
+    -- header announces an EB that a later block certifies, so these are NULL on the
+    -- certifying block itself.
+    blockEbAnnouncementHash :: !(Maybe ByteString) -- sqltype=hash32type
+  , blockEbAnnouncementSize :: !(Maybe Word32) -- sqltype=word31type
+  , -- Set only on a certifying block: the certified EB's transaction closure is what the
+    -- node spliced into this block's body, and this is the ledger's txs-size measure of
+    -- it, the quantity bounded by leios_max_eb_txs_size.
+    blockEbClosureSize :: !(Maybe Word64) -- sqltype=word63type
   }
   deriving (Eq, Show, Generic)
 
@@ -107,6 +120,10 @@ blockDecoder =
     <*> D.column (D.nullable D.text) -- blockVrfKey
     <*> D.column (D.nullable D.bytea) -- blockOpCert
     <*> D.column (D.nullable $ fromIntegral <$> D.int8) -- blockOpCertCounter
+    <*> D.column (D.nonNullable D.bool) -- blockHasLeiosCert
+    <*> D.column (D.nullable D.bytea) -- blockEbAnnouncementHash
+    <*> D.column (D.nullable $ fromIntegral <$> D.int4) -- blockEbAnnouncementSize
+    <*> D.column (D.nullable $ fromIntegral <$> D.int8) -- blockEbClosureSize
 
 blockEncoder :: E.Params Block
 blockEncoder =
@@ -126,6 +143,10 @@ blockEncoder =
     , blockVrfKey >$< E.param (E.nullable E.text)
     , blockOpCert >$< E.param (E.nullable E.bytea)
     , blockOpCertCounter >$< E.param (E.nullable $ fromIntegral >$< E.int8)
+    , blockHasLeiosCert >$< E.param (E.nonNullable E.bool)
+    , blockEbAnnouncementHash >$< E.param (E.nullable E.bytea)
+    , blockEbAnnouncementSize >$< E.param (E.nullable $ fromIntegral >$< E.int4)
+    , blockEbClosureSize >$< E.param (E.nullable $ fromIntegral >$< E.int8)
     ]
 
 -----------------------------------------------------------------------------------------------------------------------------------
@@ -149,6 +170,8 @@ data Tx = Tx
   , txScriptSize :: !Word64 -- sqltype=word31type
   -- New for Conway
   , txTreasuryDonation :: !DbLovelace -- sqltype=lovelace default=0
+  -- New for Dijkstra
+  , txParentTxId :: !(Maybe TxId) -- noreference -- The enclosing top-level tx of a sub-transaction.
   }
   deriving (Show, Eq, Generic)
 
@@ -177,6 +200,7 @@ txDecoder =
     <*> D.column (D.nonNullable D.bool) -- txValidContract
     <*> D.column (D.nonNullable $ fromIntegral <$> D.int8) -- txScriptSize
     <*> dbLovelaceDecoder -- txTreasuryDonation
+    <*> maybeIdDecoder TxId -- txParentTxId
 
 txEncoder :: E.Params Tx
 txEncoder =
@@ -193,6 +217,7 @@ txEncoder =
     , txValidContract >$< E.param (E.nonNullable E.bool)
     , txScriptSize >$< E.param (E.nonNullable $ fromIntegral >$< E.int8)
     , txTreasuryDonation >$< dbLovelaceEncoder
+    , txParentTxId >$< maybeIdEncoder getTxId
     ]
 
 -----------------------------------------------------------------------------------------------------------------------------------
@@ -649,6 +674,289 @@ withdrawalEncoder =
     , withdrawalAmount >$< dbLovelaceEncoder
     , withdrawalRedeemerId >$< maybeIdEncoder getRedeemerId
     , withdrawalTxId >$< idEncoder getTxId
+    ]
+
+-----------------------------------------------------------------------------------------------------------------------------------
+-- Table Name: direct_deposit
+-- Description: A Dijkstra direct deposit: a transaction paying lovelace straight into an
+--   account (a staking credential), without an output. The mirror of a withdrawal.
+-----------------------------------------------------------------------------------------------------------------------------------
+data DirectDeposit = DirectDeposit
+  { directDepositAddrId :: !StakeAddressId
+  , directDepositAmount :: !DbLovelace
+  , directDepositTxId :: !TxId
+  }
+  deriving (Eq, Show, Generic)
+
+type instance Key DirectDeposit = DirectDepositId
+instance DbInfo DirectDeposit
+
+entityDirectDepositDecoder :: D.Row (Entity DirectDeposit)
+entityDirectDepositDecoder =
+  Entity
+    <$> idDecoder DirectDepositId
+    <*> directDepositDecoder
+
+directDepositDecoder :: D.Row DirectDeposit
+directDepositDecoder =
+  DirectDeposit
+    <$> idDecoder StakeAddressId -- directDepositAddrId
+    <*> dbLovelaceDecoder -- directDepositAmount
+    <*> idDecoder TxId -- directDepositTxId
+
+directDepositEncoder :: E.Params DirectDeposit
+directDepositEncoder =
+  mconcat
+    [ directDepositAddrId >$< idEncoder getStakeAddressId
+    , directDepositAmount >$< dbLovelaceEncoder
+    , directDepositTxId >$< idEncoder getTxId
+    ]
+
+-----------------------------------------------------------------------------------------------------------------------------------
+-- Table Name: tx_guard
+-- Description: A guard credential supplied by a Dijkstra transaction body: a credential
+--   whose key must sign, or whose script must run, for the body to be valid. `index` is
+--   the credential's position in the body's ordered guard set, which is the index the
+--   matching redeemer with purpose 'guard' points at.
+-----------------------------------------------------------------------------------------------------------------------------------
+data TxGuard = TxGuard
+  { txGuardTxId :: !TxId -- noreference
+  , txGuardIndex :: !Word64 -- sqltype=word31type
+  , txGuardCredential :: !ByteString -- sqltype=hash28type
+  , txGuardHasScript :: !Bool
+  }
+  deriving (Eq, Show, Generic)
+
+type instance Key TxGuard = TxGuardId
+instance DbInfo TxGuard
+
+entityTxGuardDecoder :: D.Row (Entity TxGuard)
+entityTxGuardDecoder =
+  Entity
+    <$> idDecoder TxGuardId
+    <*> txGuardDecoder
+
+txGuardDecoder :: D.Row TxGuard
+txGuardDecoder =
+  TxGuard
+    <$> idDecoder TxId -- txGuardTxId
+    <*> D.column (D.nonNullable $ fromIntegral <$> D.int4) -- txGuardIndex
+    <*> D.column (D.nonNullable D.bytea) -- txGuardCredential
+    <*> D.column (D.nonNullable D.bool) -- txGuardHasScript
+
+txGuardEncoder :: E.Params TxGuard
+txGuardEncoder =
+  mconcat
+    [ txGuardTxId >$< idEncoder getTxId
+    , txGuardIndex >$< E.param (E.nonNullable $ fromIntegral >$< E.int4)
+    , txGuardCredential >$< E.param (E.nonNullable E.bytea)
+    , txGuardHasScript >$< E.param (E.nonNullable E.bool)
+    ]
+
+-----------------------------------------------------------------------------------------------------------------------------------
+-- Table Name: tx_required_guard
+-- Description: A guard credential a Dijkstra transaction body requires of its enclosing
+--   top-level transaction, with the datum the body supplies for it. The ledger requires a
+--   datum exactly for a Plutus script credential and forbids one otherwise, so `data_id`
+--   is NULL for a key hash and for a native script, and also NULL without plutus extra.
+-----------------------------------------------------------------------------------------------------------------------------------
+data TxRequiredGuard = TxRequiredGuard
+  { txRequiredGuardTxId :: !TxId -- noreference
+  , txRequiredGuardCredential :: !ByteString -- sqltype=hash28type
+  , txRequiredGuardHasScript :: !Bool
+  , txRequiredGuardDataId :: !(Maybe DatumId) -- noreference
+  }
+  deriving (Eq, Show, Generic)
+
+type instance Key TxRequiredGuard = TxRequiredGuardId
+instance DbInfo TxRequiredGuard
+
+entityTxRequiredGuardDecoder :: D.Row (Entity TxRequiredGuard)
+entityTxRequiredGuardDecoder =
+  Entity
+    <$> idDecoder TxRequiredGuardId
+    <*> txRequiredGuardDecoder
+
+txRequiredGuardDecoder :: D.Row TxRequiredGuard
+txRequiredGuardDecoder =
+  TxRequiredGuard
+    <$> idDecoder TxId -- txRequiredGuardTxId
+    <*> D.column (D.nonNullable D.bytea) -- txRequiredGuardCredential
+    <*> D.column (D.nonNullable D.bool) -- txRequiredGuardHasScript
+    <*> maybeIdDecoder DatumId -- txRequiredGuardDataId
+
+txRequiredGuardEncoder :: E.Params TxRequiredGuard
+txRequiredGuardEncoder =
+  mconcat
+    [ txRequiredGuardTxId >$< idEncoder getTxId
+    , txRequiredGuardCredential >$< E.param (E.nonNullable E.bytea)
+    , txRequiredGuardHasScript >$< E.param (E.nonNullable E.bool)
+    , txRequiredGuardDataId >$< maybeIdEncoder getDatumId
+    ]
+
+-----------------------------------------------------------------------------------------------------------------------------------
+-- Table Name: tx_account_balance_interval
+-- Description: A balance assertion a Dijkstra transaction body makes about an account:
+--   the body is only valid if that account's balance falls in the interval. `starting`
+--   tells the two assertion sets apart: the body's `accountBalanceIntervals` are checked
+--   against the account as the body is applied, while its `startingAccountBalanceIntervals`
+--   are checked against the account as it stood before the whole transaction. Exactly one
+--   of `exact_value` and the bound pair is set; `lower_bound` is inclusive and
+--   `upper_bound` is exclusive.
+-----------------------------------------------------------------------------------------------------------------------------------
+data TxAccountBalanceInterval = TxAccountBalanceInterval
+  { txAccountBalanceIntervalTxId :: !TxId -- noreference
+  , txAccountBalanceIntervalAddrId :: !StakeAddressId -- noreference
+  , txAccountBalanceIntervalStarting :: !Bool
+  , txAccountBalanceIntervalLowerBound :: !(Maybe DbLovelace) -- sqltype=lovelace
+  , txAccountBalanceIntervalUpperBound :: !(Maybe DbLovelace) -- sqltype=lovelace
+  , txAccountBalanceIntervalExactValue :: !(Maybe DbLovelace) -- sqltype=lovelace
+  }
+  deriving (Eq, Show, Generic)
+
+type instance Key TxAccountBalanceInterval = TxAccountBalanceIntervalId
+instance DbInfo TxAccountBalanceInterval
+
+entityTxAccountBalanceIntervalDecoder :: D.Row (Entity TxAccountBalanceInterval)
+entityTxAccountBalanceIntervalDecoder =
+  Entity
+    <$> idDecoder TxAccountBalanceIntervalId
+    <*> txAccountBalanceIntervalDecoder
+
+txAccountBalanceIntervalDecoder :: D.Row TxAccountBalanceInterval
+txAccountBalanceIntervalDecoder =
+  TxAccountBalanceInterval
+    <$> idDecoder TxId -- txAccountBalanceIntervalTxId
+    <*> idDecoder StakeAddressId -- txAccountBalanceIntervalAddrId
+    <*> D.column (D.nonNullable D.bool) -- txAccountBalanceIntervalStarting
+    <*> maybeDbLovelaceDecoder -- txAccountBalanceIntervalLowerBound
+    <*> maybeDbLovelaceDecoder -- txAccountBalanceIntervalUpperBound
+    <*> maybeDbLovelaceDecoder -- txAccountBalanceIntervalExactValue
+
+txAccountBalanceIntervalEncoder :: E.Params TxAccountBalanceInterval
+txAccountBalanceIntervalEncoder =
+  mconcat
+    [ txAccountBalanceIntervalTxId >$< idEncoder getTxId
+    , txAccountBalanceIntervalAddrId >$< idEncoder getStakeAddressId
+    , txAccountBalanceIntervalStarting >$< E.param (E.nonNullable E.bool)
+    , txAccountBalanceIntervalLowerBound >$< maybeDbLovelaceEncoder
+    , txAccountBalanceIntervalUpperBound >$< maybeDbLovelaceEncoder
+    , txAccountBalanceIntervalExactValue >$< maybeDbLovelaceEncoder
+    ]
+
+-----------------------------------------------------------------------------------------------------------------------------------
+-- Table Name: leios_cert
+-- Description: The Leios certificate carried by a Dijkstra block body. Its presence is
+--   what makes the block a certifying block, which `block.has_leios_cert` also records.
+-----------------------------------------------------------------------------------------------------------------------------------
+data LeiosCert = LeiosCert
+  { leiosCertBlockId :: !BlockId
+  , leiosCertSignerCount :: !Word64 -- sqltype=word31type
+  , leiosCertSigners :: !ByteString
+  , leiosCertSignature :: !ByteString
+  }
+  deriving (Eq, Show, Generic)
+
+type instance Key LeiosCert = LeiosCertId
+instance DbInfo LeiosCert
+
+entityLeiosCertDecoder :: D.Row (Entity LeiosCert)
+entityLeiosCertDecoder =
+  Entity
+    <$> idDecoder LeiosCertId
+    <*> leiosCertDecoder
+
+leiosCertDecoder :: D.Row LeiosCert
+leiosCertDecoder =
+  LeiosCert
+    <$> idDecoder BlockId -- leiosCertBlockId
+    <*> D.column (D.nonNullable $ fromIntegral <$> D.int4) -- leiosCertSignerCount
+    <*> D.column (D.nonNullable D.bytea) -- leiosCertSigners
+    <*> D.column (D.nonNullable D.bytea) -- leiosCertSignature
+
+leiosCertEncoder :: E.Params LeiosCert
+leiosCertEncoder =
+  mconcat
+    [ leiosCertBlockId >$< idEncoder getBlockId
+    , leiosCertSignerCount >$< E.param (E.nonNullable $ fromIntegral >$< E.int4)
+    , leiosCertSigners >$< E.param (E.nonNullable E.bytea)
+    , leiosCertSignature >$< E.param (E.nonNullable E.bytea)
+    ]
+
+-----------------------------------------------------------------------------------------------------------------------------------
+-- Table Name: leios_cert_signer
+-- Description: One row per committee seat that signed a block's Leios certificate, ie the
+--   certificate's signer bitfield resolved to pools. Derivable from `leios_cert.signers`
+--   and `leios_committee`, and kept as a table so the common per-pool queries do not have
+--   to redo the bit arithmetic.
+-----------------------------------------------------------------------------------------------------------------------------------
+data LeiosCertSigner = LeiosCertSigner
+  { leiosCertSignerBlockId :: !BlockId
+  , leiosCertSignerSeatIndex :: !Word32 -- sqltype=word31type
+  , leiosCertSignerPoolHashId :: !PoolHashId
+  }
+  deriving (Eq, Show, Generic)
+
+type instance Key LeiosCertSigner = LeiosCertSignerId
+instance DbInfo LeiosCertSigner
+
+leiosCertSignerDecoder :: D.Row LeiosCertSigner
+leiosCertSignerDecoder =
+  LeiosCertSigner
+    <$> idDecoder BlockId -- leiosCertSignerBlockId
+    <*> D.column (D.nonNullable $ fromIntegral <$> D.int4) -- leiosCertSignerSeatIndex
+    <*> idDecoder PoolHashId -- leiosCertSignerPoolHashId
+
+leiosCertSignerEncoder :: E.Params LeiosCertSigner
+leiosCertSignerEncoder =
+  mconcat
+    [ leiosCertSignerBlockId >$< idEncoder getBlockId
+    , leiosCertSignerSeatIndex >$< E.param (E.nonNullable $ fromIntegral >$< E.int4)
+    , leiosCertSignerPoolHashId >$< idEncoder getPoolHashId
+    ]
+
+-----------------------------------------------------------------------------------------------------------------------------------
+-- Table Name: leios_committee
+-- Description: The Leios voting committee of an epoch, one row per seat. The ledger seats
+--   the pools with the most stake and the certificate's signer bitfield is indexed by seat,
+--   so without this table the bitfield cannot be attributed to anyone. `block_id` is the
+--   epoch-boundary block that recorded the committee, which is what rollbacks key on.
+-----------------------------------------------------------------------------------------------------------------------------------
+data LeiosCommittee = LeiosCommittee
+  { leiosCommitteeBlockId :: !BlockId
+  , leiosCommitteeEpochNo :: !Word64 -- sqltype=word31type
+  , leiosCommitteeSeatIndex :: !Word32 -- sqltype=word31type
+  , leiosCommitteePoolHashId :: !PoolHashId
+  , leiosCommitteeWeight :: !Double
+  , leiosCommitteeBlsKey :: !(Maybe ByteString)
+  , leiosCommitteeProvisional :: !Bool
+  }
+  deriving (Eq, Show, Generic)
+
+type instance Key LeiosCommittee = LeiosCommitteeId
+instance DbInfo LeiosCommittee
+
+leiosCommitteeDecoder :: D.Row LeiosCommittee
+leiosCommitteeDecoder =
+  LeiosCommittee
+    <$> idDecoder BlockId -- leiosCommitteeBlockId
+    <*> D.column (D.nonNullable $ fromIntegral <$> D.int4) -- leiosCommitteeEpochNo
+    <*> D.column (D.nonNullable $ fromIntegral <$> D.int4) -- leiosCommitteeSeatIndex
+    <*> idDecoder PoolHashId -- leiosCommitteePoolHashId
+    <*> D.column (D.nonNullable D.float8) -- leiosCommitteeWeight
+    <*> D.column (D.nullable D.bytea) -- leiosCommitteeBlsKey
+    <*> D.column (D.nonNullable D.bool) -- leiosCommitteeProvisional
+
+leiosCommitteeEncoder :: E.Params LeiosCommittee
+leiosCommitteeEncoder =
+  mconcat
+    [ leiosCommitteeBlockId >$< idEncoder getBlockId
+    , leiosCommitteeEpochNo >$< E.param (E.nonNullable $ fromIntegral >$< E.int4)
+    , leiosCommitteeSeatIndex >$< E.param (E.nonNullable $ fromIntegral >$< E.int4)
+    , leiosCommitteePoolHashId >$< idEncoder getPoolHashId
+    , leiosCommitteeWeight >$< E.param (E.nonNullable E.float8)
+    , leiosCommitteeBlsKey >$< E.param (E.nullable E.bytea)
+    , leiosCommitteeProvisional >$< E.param (E.nonNullable E.bool)
     ]
 
 -----------------------------------------------------------------------------------------------------------------------------------
